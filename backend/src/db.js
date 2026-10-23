@@ -1,17 +1,34 @@
-/* SQLite schema + first-run seed. The seed mirrors the demo data the React
-   prototype started with, dated relative to "today" so history always looks
-   current. Running sessions are NOT seeded — timers would be meaningless the
-   moment the server restarts. */
+/* SQLite schema, migrations and first-run seed.
+
+   First run seeds the shop itself (accounts, rooms, stock, add-ons, rewards).
+   Outside production it also seeds demo history (members, bookings, receipts…)
+   dated relative to "today", so every screen has something to show. In
+   production (NODE_ENV=production) demo history is off unless SEED_DEMO=1, and
+   the first run refuses to start without real passwords. Running sessions are
+   never seeded — timers would be meaningless the moment the server restarts. */
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, setSecret } from './auth.js';
-import { fmtDate, fmtCompact, parts } from './util.js';
+import { fmtDate, fmtCompact, parts, slotTs } from './util.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DB_FILE = process.env.RAD_DB || path.join(here, '..', 'data', 'rad.sqlite');
+const PROD = process.env.NODE_ENV === 'production';
+
+/* status: pending (waiting) · started (became a session) · deleted (operator
+   removed it) · expired (no-show, released automatically).
+   slot_ts: when the first booked hour begins — drives the no-show release. */
+const BOOKINGS_COLUMNS = `
+  id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, box_id TEXT NOT NULL,
+  room TEXT NOT NULL, cust TEXT NOT NULL, phone TEXT, time TEXT NOT NULL, hours INTEGER NOT NULL,
+  method TEXT NOT NULL, member_phone TEXT, note TEXT, addons TEXT NOT NULL DEFAULT '[]',
+  total INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','started','deleted','expired')),
+  ts INTEGER NOT NULL, slot_ts INTEGER
+`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -26,7 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS rooms (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, console TEXT NOT NULL,
-  amenities TEXT NOT NULL, rate INTEGER NOT NULL, weekend INTEGER NOT NULL,
+  amenities TEXT NOT NULL, rate INTEGER NOT NULL,
   maintenance INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL
 );
 
@@ -64,14 +81,7 @@ CREATE TABLE IF NOT EXISTS notices (
   to_who TEXT NOT NULL, ts INTEGER NOT NULL, unread INTEGER NOT NULL DEFAULT 1
 );
 
-CREATE TABLE IF NOT EXISTS bookings (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, box_id TEXT NOT NULL,
-  room TEXT NOT NULL, cust TEXT NOT NULL, phone TEXT, time TEXT NOT NULL, hours INTEGER NOT NULL,
-  method TEXT NOT NULL, member_phone TEXT, note TEXT, addons TEXT NOT NULL DEFAULT '[]',
-  total INTEGER NOT NULL DEFAULT 0, date TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','started','deleted')),
-  ts INTEGER NOT NULL
-);
+CREATE TABLE IF NOT EXISTS bookings (${BOOKINGS_COLUMNS});
 
 CREATE TABLE IF NOT EXISTS sessions (
   box_id TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK (mode IN ('fixed','personal')),
@@ -133,15 +143,52 @@ CREATE TABLE IF NOT EXISTS feedbacks (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, text TEXT NOT NULL,
   pinned INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
 );
+
+/* Request counters for rate limits — kept in the database so a restart or a
+   redeploy does not hand an abuser a fresh allowance */
+CREATE TABLE IF NOT EXISTS rate_hits (
+  bucket TEXT NOT NULL, key TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(bucket, key, ts);
 `;
 
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
+  db.pragma('busy_timeout = 5000');      // Litestream checkpoints alongside us
+  db.pragma('synchronous = NORMAL');     // safe with WAL, much faster
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+/* ---------- migrations for databases created by older builds ---------- */
+function columns(db, table) {
+  return db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+}
+
+function migrate(db) {
+  db.transaction(() => {
+    /* weekend rates were removed — one rate per unit */
+    if (columns(db, 'rooms').includes('weekend')) db.exec('ALTER TABLE rooms DROP COLUMN weekend');
+
+    /* bookings: 'expired' status + slot_ts (SQLite cannot alter a CHECK, so rebuild) */
+    const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='bookings'").get() || {}).sql || '';
+    if (sql.indexOf("'expired'") === -1) {
+      const old = columns(db, 'bookings').filter((c) => c !== 'slot_ts').join(',');
+      db.exec(`CREATE TABLE bookings_new (${BOOKINGS_COLUMNS});
+        INSERT INTO bookings_new (${old}) SELECT ${old} FROM bookings;
+        DROP TABLE bookings;
+        ALTER TABLE bookings_new RENAME TO bookings;`);
+    }
+    const fill = db.prepare('UPDATE bookings SET slot_ts=? WHERE id=?');
+    db.prepare('SELECT id,date,time FROM bookings WHERE slot_ts IS NULL').all()
+      .forEach((b) => fill.run(slotTs(b.date, +String(b.time).split(':')[0]), b.id));
+    db.exec(`CREATE INDEX IF NOT EXISTS bookings_pending ON bookings(status, slot_ts);
+      CREATE INDEX IF NOT EXISTS bookings_date ON bookings(date)`);
+  })();
 }
 
 /* ts for "N days ago at HH:MM" in the shop's timezone */
@@ -152,16 +199,36 @@ function when(daysAgo, hhmm) {
   return t + ((H * 60 + M) - (q.h * 60 + q.min)) * 60000;
 }
 
-function seed(db) {
+/* First-run passwords: from the environment, or the public demo ones outside production */
+function seedPasswords() {
+  const op = process.env.SEED_OPERATOR_PASSWORD;
+  const owner = process.env.SEED_OWNER_PASSWORD;
+  if (PROD) {
+    const weak = [];
+    if (!op || op.length < 8) weak.push('SEED_OPERATOR_PASSWORD');
+    if (!owner || owner.length < 8) weak.push('SEED_OWNER_PASSWORD');
+    if (weak.length) {
+      throw new Error('First run in production needs ' + weak.join(' and ') +
+        ' (8+ characters) so the shop is not seeded with the public demo passwords.');
+    }
+  }
+  return { op: op || 'rad1234', owner: owner || 'owner1234' };
+}
+
+const wantDemo = () => (process.env.SEED_DEMO ? process.env.SEED_DEMO === '1' : !PROD);
+
+function seed(db, { demo = wantDemo() } = {}) {
   const setSetting = db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)');
-  const opPass = process.env.SEED_OPERATOR_PASSWORD || 'rad1234';
-  const ownerPass = process.env.SEED_OWNER_PASSWORD || 'owner1234';
+  const pw = seedPasswords();
+  const opPass = pw.op;
+  const ownerPass = pw.owner;
 
   db.transaction(() => {
     setSetting.run('point_block_pts', '5');
     setSetting.run('point_block_rp', '5000');
-    setSetting.run('close_seed_cash', '250000');   // float carried into the drawer
-    setSetting.run('close_seed_qris', '170000');
+    /* float carried into the drawer at the first shift (demo uses the sample numbers) */
+    setSetting.run('close_seed_cash', demo ? '250000' : (process.env.SEED_OPENING_CASH || '0'));
+    setSetting.run('close_seed_qris', demo ? '170000' : '0');
     setSetting.run('audit_seq', '1000');
 
     /* accounts */
@@ -170,25 +237,25 @@ function seed(db) {
     addUser.run('owner', 'owner', hashPassword(ownerPass));
 
     /* rooms */
-    const addRoom = db.prepare('INSERT INTO rooms (id,name,type,console,amenities,rate,weekend,sort) VALUES (?,?,?,?,?,?,?,?)');
+    const addRoom = db.prepare('INSERT INTO rooms (id,name,type,console,amenities,rate,sort) VALUES (?,?,?,?,?,?,?)');
     [
-      ['billing-tv1', 'TV 1', 'tv', 'ps5', 'Reguler · PS 5', 50000, 55000],
-      ['billing-tv2', 'TV 2', 'tv', 'ps5', 'Reguler · PS 5', 50000, 55000],
-      ['billing-tv3', 'TV 3', 'tv', 'ps5', 'Reguler · PS 5', 50000, 55000],
-      ['billing-tv4', 'TV 4', 'tv', 'ps5', 'Reguler · PS 5', 50000, 55000],
-      ['billing-tv5', 'TV 5', 'tv', 'ps4', 'Reguler · PS 4', 45000, 50000],
-      ['billing-private', 'Private Room', 'room', 'ps4', 'Max 2 · PS 4, Netflix', 70000, 80000],
-      ['billing-vip', 'VIP Room', 'room', 'ps4', 'Max 4 · PS 4, Netflix, Karaoke', 90000, 100000],
-      ['billing-lounge', 'Lounge Room', 'room', 'ps4', 'Max 10 · PS 4, Netflix, Board Game, Meeting Table', 120000, 130000]
+      ['billing-tv1', 'TV 1', 'tv', 'ps5', 'Reguler · PS 5', 50000],
+      ['billing-tv2', 'TV 2', 'tv', 'ps5', 'Reguler · PS 5', 50000],
+      ['billing-tv3', 'TV 3', 'tv', 'ps5', 'Reguler · PS 5', 50000],
+      ['billing-tv4', 'TV 4', 'tv', 'ps5', 'Reguler · PS 5', 50000],
+      ['billing-tv5', 'TV 5', 'tv', 'ps4', 'Reguler · PS 4', 45000],
+      ['billing-private', 'Private Room', 'room', 'ps4', 'Max 2 · PS 4, Netflix', 70000],
+      ['billing-vip', 'VIP Room', 'room', 'ps4', 'Max 4 · PS 4, Netflix, Karaoke', 90000],
+      ['billing-lounge', 'Lounge Room', 'room', 'ps4', 'Max 10 · PS 4, Netflix, Board Game, Meeting Table', 120000]
     ].forEach((r, i) => addRoom.run(...r, i));
 
-    /* stock */
+    /* stock (a real shop starts at zero and counts it in on Stock & Rewards) */
     const addSnack = db.prepare('INSERT INTO snacks (code,name,qty,cost,price,low,sort) VALUES (?,?,?,?,?,?,?)');
     [
       ['B-1', 'Mineral water', 4, 1500, 5000], ['B-2', 'Pucuk', 41, 3500, 6000],
       ['B-3', 'Pop Mie', 8, 5000, 8000], ['B-4', "Trick's", 2, 4200, 7000],
       ['B-5', 'Kacang Garuda', 48, 3000, 5000], ['B-6', 'Cimory', 18, 5900, 9000]
-    ].forEach((s, i) => addSnack.run(s[0], s[1], s[2], s[3], s[4], 5, i));
+    ].forEach((s, i) => addSnack.run(s[0], s[1], demo ? s[2] : 0, s[3], s[4], 5, i));
 
     const addAddon = db.prepare('INSERT INTO addons (name,price,scope,units,booked,upgrades_to,sort) VALUES (?,?,?,?,?,?,?)');
     addAddon.run('Extra controller (PS 4)', 5000, 'ps4', 4, 0, null, 0);
@@ -199,6 +266,13 @@ function seed(db) {
     [['Mineral water', 20], ['Pop Mie + Pucuk', 45], ['Snack bundle (Kacang + Cimory)', 60],
       ['Free 1 jam TV reguler', 110], ['RAD lanyard merch', 150], ['Free 1 jam Private Room', 180],
       ['Free 2 jam VIP Room', 280], ['Lounge Room 2 jam (max 10 orang)', 300]].forEach((r) => addReward.run(...r));
+  })();
+  if (demo) seedDemo(db);
+}
+
+/* Sample history for development and the demo snapshot — never in production unless SEED_DEMO=1 */
+function seedDemo(db) {
+  db.transaction(() => {
 
     /* members */
     const addMember = db.prepare('INSERT INTO members (name,phone,points,joined) VALUES (?,?,?,?)');
@@ -220,17 +294,19 @@ function seed(db) {
 
     db.prepare('INSERT INTO notices (title,body,to_who,ts,unread) VALUES (?,?,?,?,1)').run(
       'Price update — Lounge Room',
-      'Weekend rate is Rp 130.000 / jam starting Saturday. Quote the new rate at the counter.',
+      'Lounge Room is Rp 120.000 / jam. Quote the new rate at the counter.',
       'All operators', when(1, '09:20'));
 
     /* today's bookings (they feed the operator's billing list) */
     const addBooking = db.prepare(`INSERT INTO bookings
-      (code,box_id,room,cust,phone,time,hours,method,member_phone,total,date,status,ts)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?, 'pending', ?)`);
+      (code,box_id,room,cust,phone,time,hours,method,member_phone,total,date,status,ts,slot_ts)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`);
     const today = fmtDate(Date.now()), compact = fmtCompact(Date.now());
-    addBooking.run('CASH08-' + compact + '-001', 'billing-lounge', 'Lounge Room', 'Andi Saputra', '0812-3456-7890', '17:00', 2, 'Cash', '0812-3456-7890', 230000, today, when(0, '09:00'));
-    addBooking.run('QRIS01-' + compact + '-002', 'billing-tv1', 'TV 1', 'Sinta Maharani', '0813-2244-1180', '18:00', 1, 'QRIS', '0813-2244-1180', 50000, today, when(0, '09:30'));
-    addBooking.run('QRIS04-' + compact + '-003', 'billing-tv4', 'TV 4', 'Fahmi', null, '19:00', 3, 'QRIS', null, 140000, today, when(0, '10:00'));
+    const bk = (code, box, room, cust, phone, hour, hours, method, member, total, at) =>
+      addBooking.run(code, box, room, cust, phone, hour + ':00', hours, method, member, total, today, at, slotTs(today, hour));
+    bk('CASH08-' + compact + '-001', 'billing-lounge', 'Lounge Room', 'Andi Saputra', '0812-3456-7890', 17, 2, 'Cash', '0812-3456-7890', 230000, when(0, '09:00'));
+    bk('QRIS01-' + compact + '-002', 'billing-tv1', 'TV 1', 'Sinta Maharani', '0813-2244-1180', 18, 1, 'QRIS', '0813-2244-1180', 50000, when(0, '09:30'));
+    bk('QRIS04-' + compact + '-003', 'billing-tv4', 'TV 4', 'Fahmi', null, 19, 3, 'QRIS', null, 140000, when(0, '10:00'));
 
     /* receipts */
     const addRec = db.prepare(`INSERT INTO receipts
@@ -307,7 +383,12 @@ export function createDb(file = DB_FILE, { reset = false } = {}) {
     || db.prepare('SELECT COUNT(*) c FROM users').get().c === 0;
   if (fresh) seed(db);
 
-  /* Token signing secret: env wins, otherwise generated once and kept in the DB */
+  /* Token signing secret: env wins, otherwise generated once and kept in the DB.
+     Production must set it, so tokens survive a database restore and the
+     secret never lives only inside the file a backup copies around. */
+  if (PROD && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 32)) {
+    throw new Error('Set AUTH_SECRET (32+ random characters) before running in production.');
+  }
   let secret = process.env.AUTH_SECRET || getSetting(db, 'auth_secret');
   if (!secret) {
     secret = crypto.randomBytes(32).toString('hex');

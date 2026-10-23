@@ -1,17 +1,16 @@
 /* Customer-facing booking + member lookup. Prices are computed here, never
    trusted from the browser. */
 import { takenSlots } from './snapshot.js';
+import { releaseNoShows } from './noshow.js';
 import { roomOrThrow, addonFits, addonFree, memberByPhone, pointsFor } from './core.js';
-import { MEMBER_POINT_CAP, atLabel, bad, conflict, notFound, str, int, oneOf, arr, fmtDate, fmtCompact, todayStr } from '../util.js';
+import {
+  MEMBER_POINT_CAP, OPEN_HOUR, SLOT_COUNT, NO_SHOW_GRACE_MIN, MAX_PENDING_PER_PHONE,
+  atLabel, bad, conflict, notFound, str, int, oneOf, arr, digits, fmtClock, fmtCompact,
+  todayStr, bookingDates, slotTs, priceFor, shortIdLabel
+} from '../util.js';
 
-const OPEN_HOUR = 10;   // first slot 10.00
-const SLOT_COUNT = 14;  // ... last slot 23.00
-
-/* Rp 5.000 off each extra hour, capped at 2 extra hours */
-export function quote(rate, hours) {
-  if (hours <= 0) return 0;
-  return rate * hours - Math.min(hours - 1, 2) * 5000;
-}
+/* Kept for callers that still say quote(): same rule as priceFor */
+export const quote = priceFor;
 
 export function lookupMember(db, phone) {
   const m = memberByPhone(db, phone);
@@ -24,15 +23,29 @@ export function lookupMember(db, phone) {
   };
 }
 
+/* How many bookings this WhatsApp number is still holding (pending) */
+export function pendingForPhone(db, phone) {
+  const d = digits(phone);
+  if (!d) return 0;
+  return db.prepare("SELECT phone, member_phone FROM bookings WHERE status='pending'").all()
+    .filter((b) => digits(b.phone) === d || digits(b.member_phone) === d).length;
+}
+
 export function createBooking(db, body) {
+  releaseNoShows(db);
   return db.transaction(() => {
     const room = roomOrThrow(db, str(body.boxId, 'Room'));
     if (room.maintenance) throw conflict(room.name + ' is under maintenance right now.');
 
+    /* date: today up to BOOKING_DAYS_AHEAD days ahead (default today) */
+    const dates = bookingDates();
+    const date = body.date ? str(body.date, 'Tanggal', { max: 20 }) : dates[0];
+    if (dates.indexOf(date) === -1) throw bad('Tanggal booking harus antara hari ini dan ' + dates[dates.length - 1] + '.');
+
     const startIdx = int(body.startIdx, 'Start time', { min: 0, max: SLOT_COUNT - 1 });
     const endIdx = int(body.endIdx, 'End time', { min: startIdx, max: SLOT_COUNT - 1 });
     const hours = endIdx - startIdx + 1;
-    const taken = new Set(takenSlots(db)[room.id] || []);
+    const taken = new Set(takenSlots(db, date)[room.id] || []);
     for (let i = startIdx; i <= endIdx; i++) {
       if (taken.has(i)) throw conflict('Jam ' + (OPEN_HOUR + i) + '.00 sudah tidak tersedia — pilih jam lain.');
     }
@@ -47,6 +60,13 @@ export function createBooking(db, body) {
       member = memberByPhone(db, body.memberPhone);
       if (!member) throw bad('Nomor member tidak ditemukan.');
       name = member.name; wa = member.phone;
+    }
+    const waDigits = digits(wa);
+    if (waDigits.length < 9 || waDigits.length > 15) throw bad('Nomor WhatsApp tidak valid.');
+
+    /* abuse control: one number can only hold a couple of unpaid bookings */
+    if (pendingForPhone(db, wa) >= MAX_PENDING_PER_PHONE) {
+      throw conflict('Nomor ini sudah punya ' + MAX_PENDING_PER_PHONE + ' booking aktif. Selesaikan atau batalkan dulu lewat operator.');
     }
 
     /* add-ons: validated against fit + free units, held on the booking until it starts */
@@ -63,40 +83,68 @@ export function createBooking(db, body) {
       addonTotal += q * a.price;
     });
 
-    const total = quote(room.rate, hours) + addonTotal;
+    const roomAmt = priceFor(room.rate, hours);
+    const total = roomAmt + addonTotal;
     const now = Date.now();
-    const seq = db.prepare('SELECT COUNT(*) c FROM bookings WHERE date=?').get(todayStr()).c + 1;
-    const roomNo = String(db.prepare('SELECT sort FROM rooms WHERE id=?').get(room.id).sort + 1).padStart(2, '0');
-    const code = (method === 'QRIS' ? 'QRIS' : 'CASH') + roomNo + '-' + fmtCompact(now) + '-' + String(seq).padStart(3, '0');
-    const time = (OPEN_HOUR + startIdx) + ':00';
+    const startHour = OPEN_HOUR + startIdx;
+    const start = slotTs(date, startHour);
+    /* booking code carries the PLAY date; the daily number counts that date's bookings */
+    const seq = db.prepare('SELECT COUNT(*) c FROM bookings WHERE date=?').get(date).c + 1;
+    const roomNo = String(room.sort + 1).padStart(2, '0');
+    const code = (method === 'QRIS' ? 'QRIS' : 'CASH') + roomNo + '-' + fmtCompact(start) + '-' + String(seq).padStart(3, '0');
+    const time = startHour + ':00';
 
     db.prepare(`INSERT INTO bookings
-      (code,box_id,room,cust,phone,time,hours,method,member_phone,note,addons,total,date,status,ts)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?)`).run(
+      (code,box_id,room,cust,phone,time,hours,method,member_phone,note,addons,total,date,status,ts,slot_ts)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`).run(
       code, room.id, room.name, name, wa, time, hours, method === 'QRIS' ? 'QRIS' : 'Cash',
-      member ? member.phone : null, note, JSON.stringify(lines), total, fmtDate(now), now);
+      member ? member.phone : null, note, JSON.stringify(lines), total, date, now, start);
 
-    const would = member ? pointsFor(db, quote(room.rate, hours)) : 0;
+    const would = member ? pointsFor(db, roomAmt) : 0;
     const earn = member ? Math.min(would, Math.max(0, MEMBER_POINT_CAP - member.points)) : 0;
     return {
-      code, room: room.name, name, wa, note, hours, total, method,
-      start: (OPEN_HOUR + startIdx) + '.00', end: (OPEN_HOUR + endIdx + 1) + '.00',
-      addons: lines.length ? lines.map((l) => l.name + (l.qty > 1 ? ' ×' + l.qty : '')).join(', ') : '—',
+      ...bookingOut(db.prepare('SELECT * FROM bookings WHERE code=?').get(code)),
+      wa,   // the customer who just typed it sees it in full; reloads get it masked
       member: member ? member.name + ' · ' + (earn ? '+' + earn + ' poin (pending)' : 'poin penuh') : null
     };
   })();
 }
 
+/* 0812-3456-7890 -> 0812-****-7890: booking codes are guessable, so the public
+   lookup never hands out a full phone number */
+export function maskPhone(p) {
+  const d = digits(p);
+  if (d.length < 7) return p ? '****' : '';
+  return d.slice(0, 4) + '-****-' + d.slice(-4);
+}
+
+/* first name + initials: "Sinta M." */
+function maskName(n) {
+  const words = String(n || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return words[0] || '';
+  return words[0] + ' ' + words.slice(1).map((w) => w[0].toUpperCase() + '.').join(' ');
+}
+
+function bookingOut(b) {
+  const lines = JSON.parse(b.addons);
+  const endHour = +b.time.split(':')[0] + b.hours;
+  return {
+    code: b.code, room: b.room, name: maskName(b.cust), wa: maskPhone(b.phone), note: b.note || '',
+    hours: b.hours, total: b.total,
+    addons: lines.length ? lines.map((x) => x.name + (x.qty > 1 ? ' ×' + x.qty : '')).join(', ') : '—',
+    method: b.method === 'QRIS' ? 'QRIS' : 'Cash di Lokasi',
+    status: b.status,              // pending · started · expired · deleted
+    date: b.date, dateLabel: shortIdLabel(b.date), today: b.date === todayStr(),
+    start: b.time.split(':')[0] + '.00', end: endHour + '.00',
+    /* the no-show rule, as a clock time the customer can read */
+    validUntil: b.slot_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000).replace(':', '.') : '',
+    graceMin: NO_SHOW_GRACE_MIN
+  };
+}
+
 export function getBooking(db, code) {
+  releaseNoShows(db);
   const b = db.prepare('SELECT * FROM bookings WHERE code=?').get(String(code));
   if (!b) throw notFound('Booking not found');
-  return {
-    code: b.code, room: b.room, name: b.cust, wa: b.phone, note: b.note || '', hours: b.hours, total: b.total,
-    addons: (() => {
-      const l = JSON.parse(b.addons);
-      return l.length ? l.map((x) => x.name + (x.qty > 1 ? ' ×' + x.qty : '')).join(', ') : '—';
-    })(),
-    method: b.method === 'QRIS' ? 'QRIS' : 'Cash di Lokasi', status: b.status,
-    start: b.time.replace(':', '.'), end: (+b.time.slice(0, 2) + b.hours) + '.00'
-  };
+  return bookingOut(b);
 }

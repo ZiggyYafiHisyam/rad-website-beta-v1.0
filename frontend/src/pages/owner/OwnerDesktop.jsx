@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   useStore, showPage, statSetGrain, ownerFeedbackMarkRead, ownerOpenAddonEditor, ownerOpenOperatorEditor,
   ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, setMemberSearch,
-  OWNER_SECTION_HEAD, HIST_DATES, STAT_MONTHS, rupiah, statShort, closeFigures, statFigures, statMonthFigures,
+  OWNER_SECTION_HEAD, HIST_DATES, rupiah, statShort, closeFigures, statFigures, statMonthFigures, useOwnerStats,
   statAttentionRows, refundPending, lowSnacks
 } from '../../store';
 import { Page, TodoTrigger } from '../../components/Phone';
@@ -11,7 +11,8 @@ import {
   MonthMenuOptions, RangeMenuOptions, ExportMenuOptions, RptMenuOptions, HistMenuOptions,
   RefundWaitingList, AuditLogRows, auditCountText, rptDateLabel, FeedbackRows, feedbackCountText,
   ReceiptList, RefundSettledList, ShiftList, historyCounts, OperatorList, RequestList, MemberList,
-  StockAlert, OwnerSnackRows, RateRows, RewardRows, addonFreePill, PerfDayCard, PerfHourCard, PerfOccCard
+  StockAlert, OwnerSnackRows, RateRows, RewardRows, addonFreePill, PerfDayCard, PerfHourCard, PerfOccCard,
+  ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
 
@@ -48,6 +49,7 @@ function TodayMoney({ t }) {
 
 export default function OwnerDesktop() {
   const S = useStore();
+  useOwnerStats();
   const section = S.ownerDeskCurrent;
   const mainRef = useRef(null);
   const [menu, setMenu] = useState(null);
@@ -80,11 +82,13 @@ export default function OwnerDesktop() {
   const floorPct = Math.round(running.length / S.LIVE_ROOMS.length * 100);
   const maintCount = Object.keys(S.roomMaintenance).filter((k) => S.roomMaintenance[k]).length;
   const mf = statMonthFigures();
-  const prev = STAT_MONTHS[1];
+  /* last month's net, for the pace bar — only once there is something to compare with */
+  const prev = mf.prevTotal ? { total: mf.prevTotal, label: mf.prevLabel } : null;
 
   /* Statistics for the selected range, plus the attention strip */
   const f = statFigures();
   const tx = statTexts(S, f);
+  const pf = perfTexts(f);
   const attnRows = statAttentionRows(f);
   const attnClear = !attnRows.length;
   const attnCount = attnClear ? 0 : attnRows.length;
@@ -469,31 +473,7 @@ export default function OwnerDesktop() {
                         <span>Operator</span>
                         <span style={{ textAlign: "right" }}>Drawer gap</span>
                       </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "10px 15px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-                        <span>Sab</span>
-                        <span style={{ color: "var(--text-dim)" }}>Zeke</span>
-                        <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 5.000</span>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "10px 15px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-                        <span>Jum</span>
-                        <span style={{ color: "var(--text-dim)" }}>Qori</span>
-                        <span style={{ textAlign: "right", color: "var(--green)" }}>Rp 0</span>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "10px 15px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-                        <span>Kam</span>
-                        <span style={{ color: "var(--text-dim)" }}>Mutya</span>
-                        <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 3.000</span>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "10px 15px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-                        <span>Rab</span>
-                        <span style={{ color: "var(--text-dim)" }}>Zeke</span>
-                        <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 12.000</span>
-                      </div>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "10px 15px", fontSize: "12.5px" }}>
-                        <span>Sel</span>
-                        <span style={{ color: "var(--text-dim)" }}>Qori</span>
-                        <span style={{ textAlign: "right", color: "var(--green)" }}>Rp 0</span>
-                      </div>
+                      <ShiftGapRows desktop />
                     </div>
                   </div>
                 </div>
@@ -501,19 +481,19 @@ export default function OwnerDesktop() {
               <div style={{ marginTop: "22px" }}>
                 <div className="od-grid od-3" style={{ marginBottom: "16px" }}>
                   <div className="od-tile">
-                    <div className="k">Bookings this month</div>
-                    <div className="v">126</div>
-                    <div className="n">Peak hour 20.00 · busiest on Sabtu</div>
+                    <div className="k">Sessions paid · {f.rangeLabel.toLowerCase()}</div>
+                    <div className="v">{pf.sessions}</div>
+                    <div className="n">Peak hour {pf.peakHour} · busiest on {pf.busiestDay}</div>
                   </div>
                   <div className="od-tile">
                     <div className="k">Average occupancy</div>
-                    <div className="v">64%</div>
-                    <div className="n">Across all 8 units</div>
+                    <div className="v">{pf.avgOcc}</div>
+                    <div className="n">Across all {S.LIVE_ROOMS.length} units</div>
                   </div>
                   <div className="od-tile">
                     <div className="k">Busiest unit</div>
-                    <div className="v" style={{ fontSize: "24px" }}>VIP Room</div>
-                    <div className="n">88% occupied</div>
+                    <div className="v" style={{ fontSize: "24px" }}>{pf.busiest}</div>
+                    <div className="n">{pf.busiestOcc}</div>
                   </div>
                 </div>
                 <div className="od-grid od-3">
@@ -521,19 +501,19 @@ export default function OwnerDesktop() {
                     <div className="od-cardhead">
                       <span className="h">Bookings per day</span>
                     </div>
-                    <div className="od-cardbody" id="od-perf-a" data-mirror="perf-day-card"><PerfDayCard /></div>
+                    <div className="od-cardbody" id="od-perf-a" data-mirror="perf-day-card"><PerfDayCard f={f} /></div>
                   </div>
                   <div className="od-card">
                     <div className="od-cardhead">
                       <span className="h">Bookings by hour</span>
                     </div>
-                    <div className="od-cardbody" id="od-perf-b" data-mirror="perf-hour-card"><PerfHourCard /></div>
+                    <div className="od-cardbody" id="od-perf-b" data-mirror="perf-hour-card"><PerfHourCard f={f} /></div>
                   </div>
                   <div className="od-card">
                     <div className="od-cardhead">
                       <span className="h">Occupancy by unit</span>
                     </div>
-                    <div className="od-cardbody" id="od-perf-c" data-mirror="perf-occ-card"><PerfOccCard /></div>
+                    <div className="od-cardbody" id="od-perf-c" data-mirror="perf-occ-card"><PerfOccCard f={f} /></div>
                   </div>
                 </div>
               </div>
@@ -733,8 +713,8 @@ export default function OwnerDesktop() {
                     <div style={{ fontSize: "10.5px", color: "var(--text-faint)", padding: "11px 15px 0" }}>What the booking page quotes and the billing screen charges</div>
                     <div style={{ display: "grid", gridTemplateColumns: "1.25fr 1fr 1fr", gap: "8px", padding: "11px 15px 9px", fontSize: "9.5px", color: "var(--text-faint)", borderBottom: "1px solid var(--border)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                       <span>TV / Room</span>
-                      <span style={{ textAlign: "right" }}>Weekday</span>
-                      <span style={{ textAlign: "right" }}>Weekend</span>
+                      <span style={{ textAlign: "right" }}>Per jam</span>
+                      <span style={{ textAlign: "right" }}>3 jam</span>
                     </div>
                     <div data-mirror="owner-rate-rows"><RateRows /></div>
                   </div>

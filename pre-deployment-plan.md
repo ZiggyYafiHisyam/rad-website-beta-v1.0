@@ -4,17 +4,39 @@ Status as of 2026-10-24. Repo state at the time: `main` @ `0d6fe71`. Backend (Ex
 
 This file is the agreed plan for taking the online web (Track A) from demo to a real soft launch. Work top to bottom.
 
+## Status on branch `beta` (2026-10-24)
+
+Implemented. Decisions changed since the first draft: **frontend on Vercel + API/DB on Railway** (instead of one
+Railway server), **weekend rates removed** (one rate per unit, one price rule everywhere), **booking up to 7 days ahead**.
+Deploy steps are in the root `README.md`.
+
+| Item | State |
+|---|---|
+| 0.1 Pending bookings expire (15 min no-show release) | done: `services/noshow.js`, minute sweep + lazy, audit-logged |
+| 0.2 Weekend rates | removed entirely (schema migration drops the column); checkout now uses the same tiered price as the booking quote |
+| 0.3 Owner Statistics on real data | done: `GET /api/owner/stats`; Statistics, performance charts, operator gaps and the monthly CSV/PDF report all read it |
+| 0.4 Demo fallback off in production | done: only with `VITE_DEMO_FALLBACK=true` |
+| 0.5 Credentials | done: production refuses to start without `AUTH_SECRET` / real seed passwords; no demo history in production |
+| 0.6 httpOnly cookie | **not done, on purpose**: the site (vercel.app) and API (railway.app) are different sites, and Safari blocks cross-site cookies. Bearer token kept (12 h). Revisit once both run under one custom domain. |
+| 0.7 Privacy notice (UU PDP) | done: on the booking form; public booking lookup masks phone + surname |
+| 1.1 Static QRIS page | done: real image (`frontend/public/qris.png` or `VITE_QRIS_IMAGE_URL`), exact amount, real status, no fake countdown |
+| 1.2 Abuse control | done: Turnstile, max 2 pending per phone, persistent per-IP rate limits in SQLite |
+| 1.3 Future-date booking | done: 7 days (`BOOKING_DAYS_AHEAD`), per-date slots, operator *Upcoming bookings*, start only on the day |
+| 2.x Hosting | done: `railway.json`, `backend/Dockerfile`, Litestream to R2, restore drill script, health check, graceful shutdown |
+| Not in this pass | Sentry, staging environment setup (Railway environment + Vercel Preview vars, see README), custom domain |
+
 ## Decisions (confirmed)
 
 | Area | Decision |
 |---|---|
-| Host | Railway, single instance, persistent volume, Singapore region |
-| Serving | One Node server serves API + built frontend (`backend/src/server.js` already does). Drop the Vercel split. |
+| Host | **Updated:** frontend on Vercel (static), API + SQLite on Railway (single instance, persistent volume, Singapore) |
+| Serving | **Updated:** the Node server is API-only; Vercel serves the React build and calls it via `VITE_API_URL` |
 | Database | Keep SQLite (`better-sqlite3`) for launch. No async rewrite. Move to Postgres/MySQL only if multi-instance is ever needed. |
 | Backups | Continuous/nightly to Cloudflare R2 or S3 (Litestream), plus a tested restore |
 | Soft-launch payments | Cash booking + static QRIS image on the web. The operator on shift confirms QRIS manually. |
 | Abuse control | No OTP in launch 1. Captcha + per-phone cap + no-show release + persistent rate limit. |
-| Future-date booking | **Open.** Today-only vs max 3 days ahead. Depends on how customers book today (walk-in vs WhatsApp ahead). |
+| Future-date booking | **Decided:** up to 7 days ahead, same no-show release |
+| Weekend rates | **Decided:** removed — one hourly rate per unit every day |
 
 ## Phase 0: Fixes before anything goes public
 

@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { useStore, statSetGrain, statTogglePerf, statFigures } from '../../store';
+import { useStore, statSetGrain, statTogglePerf, statFigures, useOwnerStats } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import {
   MonthMenuOptions, RangeMenuOptions, ExportMenuOptions, StatAttention, StatChart, StatUnitRows, statTexts,
-  PerfDayCard, PerfHourCard, PerfOccCard
+  PerfDayCard, PerfHourCard, PerfOccCard, ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 
 export default function OwnerRevenue() {
   const S = useStore();
+  useOwnerStats();
   const f = statFigures();
   const t = statTexts(S, f);
+  const pf = perfTexts(f);
   /* The three dropdowns close each other, as they did in the prototype */
   const [menu, setMenu] = useState(null);
   const toggle = (m) => setMenu(menu === m ? null : m);
@@ -184,31 +186,7 @@ export default function OwnerRevenue() {
               <span>Operator</span>
               <span style={{ textAlign: "right" }}>Drawer gap</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-              <span>Sab</span>
-              <span style={{ color: "var(--text-dim)" }}>Zeke</span>
-              <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 5.000</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-              <span>Jum</span>
-              <span style={{ color: "var(--text-dim)" }}>Qori</span>
-              <span style={{ textAlign: "right", color: "var(--green)" }}>Rp 0</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-              <span>Kam</span>
-              <span style={{ color: "var(--text-dim)" }}>Mutya</span>
-              <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 3.000</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "9px 12px", borderBottom: "1px solid var(--border)", fontSize: "12.5px" }}>
-              <span>Rab</span>
-              <span style={{ color: "var(--text-dim)" }}>Zeke</span>
-              <span style={{ textAlign: "right", color: "var(--red)" }}>-Rp 12.000</span>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: "9px 12px", fontSize: "12.5px" }}>
-              <span>Sel</span>
-              <span style={{ color: "var(--text-dim)" }}>Qori</span>
-              <span style={{ textAlign: "right", color: "var(--green)" }}>Rp 0</span>
-            </div>
+            <ShiftGapRows />
           </div>
           {/* 6 ▸ PERFORMANCE — rarely read, folded away by default */}
           <div className="osec cool" style={{ cursor: "pointer" }} onClick={statTogglePerf}>
@@ -219,28 +197,28 @@ export default function OwnerRevenue() {
           <div id="stat-perf-body" style={{ display: S.statPerfOpen ? "block" : "none" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "9px", marginBottom: "16px" }}>
               <div className="metric">
-                <div className="label">Bookings</div>
-                <div className="value glow">126</div>
+                <div className="label">Sessions paid</div>
+                <div className="value glow">{pf.sessions}</div>
               </div>
               <div className="metric">
                 <div className="label">Avg occupancy</div>
-                <div className="value">64%</div>
+                <div className="value">{pf.avgOcc}</div>
               </div>
               <div className="metric">
                 <div className="label">Busiest room</div>
-                <div className="value" style={{ fontSize: "16px" }}>VIP Room</div>
+                <div className="value" style={{ fontSize: "16px" }}>{pf.busiest}</div>
               </div>
               <div className="metric">
                 <div className="label">Peak hour</div>
-                <div className="value" style={{ fontSize: "16px" }}>20.00</div>
+                <div className="value" style={{ fontSize: "16px" }}>{pf.peakHour}</div>
               </div>
             </div>
             <div className="section-label">Bookings per day</div>
-            <div className="card" id="perf-day-card" style={{ marginBottom: "18px" }}><PerfDayCard /></div>
+            <div className="card" id="perf-day-card" style={{ marginBottom: "18px" }}><PerfDayCard f={f} /></div>
             <div className="section-label">Bookings by hour</div>
-            <div className="card" id="perf-hour-card" style={{ marginBottom: "18px" }}><PerfHourCard /></div>
+            <div className="card" id="perf-hour-card" style={{ marginBottom: "18px" }}><PerfHourCard f={f} /></div>
             <div className="section-label">Occupancy by TV / Room</div>
-            <div className="card" id="perf-occ-card" style={{ marginBottom: "18px" }}><PerfOccCard /></div>
+            <div className="card" id="perf-occ-card" style={{ marginBottom: "18px" }}><PerfOccCard f={f} /></div>
           </div>
         </div>
         <OwnerTabs active="revenue" />

@@ -1,0 +1,18 @@
+# Continuous backup of the SQLite database to Cloudflare R2 (or any S3 bucket).
+# Every value comes from the environment — set them on the Railway service:
+#   LITESTREAM_BUCKET, LITESTREAM_ENDPOINT, LITESTREAM_ACCESS_KEY_ID,
+#   LITESTREAM_SECRET_ACCESS_KEY, optional LITESTREAM_PATH / LITESTREAM_REGION.
+# scripts/start.sh only runs Litestream when LITESTREAM_BUCKET is set.
+dbs:
+  - path: ${RAD_DB}
+    replicas:
+      - type: s3
+        bucket: ${LITESTREAM_BUCKET}
+        path: ${LITESTREAM_PATH}
+        endpoint: ${LITESTREAM_ENDPOINT}
+        region: ${LITESTREAM_REGION}
+        access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+        secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+        sync-interval: 1s
+        snapshot-interval: 24h
+        retention: 720h        # keep 30 days of history to restore from

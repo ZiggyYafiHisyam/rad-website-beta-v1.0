@@ -13,3 +13,4 @@ export * from './stats';
 export * from './reports';
 export * from './customer';
 export * from './desk';
+export * from './config';

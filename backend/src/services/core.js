@@ -10,13 +10,13 @@ export function audit(db, operator, label, extra = {}) {
   setSettingValue(db, 'audit_seq', seq);
   const now = Date.now();
   const parts = label.split(' — ');
-  const override = /deleted|stopped/i.test(label);
+  const override = extra.type ? extra.type === 'override' : /deleted|stopped/i.test(label);
   const stamp = 'Today · ' + fmtClock(now);
   db.prepare(`INSERT INTO audit_log
     (ref,date,ts,room,admin,action,type,reason,booked,started,run_edit,snacks,cust,phone)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     'LIVE-' + seq, fmtDate(now), now, parts[0] || 'Counter', operator,
-    override ? 'Override' : 'Time edit', override ? 'override' : 'edit',
+    extra.action || (override ? 'Override' : 'Time edit'), override ? 'override' : 'edit',
     parts.slice(1).join(' — ') || label, stamp, stamp, extra.runEdit || '',
     extra.snacks || '—', extra.cust || '—', extra.phone || '—');
 }

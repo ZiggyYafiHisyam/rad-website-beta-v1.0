@@ -1,8 +1,7 @@
 # RAD Playstation — React frontend
 
-A React + JSX + CSS port of `RAD_Website_Online_-_Beta_v1.0.html`. The screens, texts, styles,
-demo data and business logic are carried over from that file unchanged; the only structural change is
-that pages are reached by URL (react-router) instead of the prototype's left-hand demo sidebar.
+A React + JSX + CSS port of the single-file prototype (kept for reference in `docs/archive/`), wired to the
+backend API. Pages are reached by URL (react-router).
 
 ## Run
 
@@ -18,9 +17,9 @@ npm run build    # production build in dist/
 | Path | Page |
 | --- | --- |
 | `/` | Customer · Home |
-| `/tv/:id` | Customer · TV / room detail + booking |
+| `/tv/:id` | Customer · TV / room detail + booking (today … 7 days ahead) |
 | `/payment/cash/:id` | Customer · booked, pay cash at location |
-| `/payment/qris/:id` | Customer · QRIS waiting (`?paid=true` → payment successful) |
+| `/payment/qris/:id` | Customer · static QRIS + exact amount; follows the booking's real status |
 | `/member` | Customer · membership points |
 | `/feedback` | Customer · anonymous feedback |
 | `/admin/login` | Operator · start shift |
@@ -48,13 +47,16 @@ npm run build    # production build in dist/
 | a trailing slash, e.g. `/owner/stats/` | `/owner/stats` |
 | any other unknown path | `/` |
 
-The same map drives all three places a URL is resolved:
+`vercel.json` serves `index.html` for every path that is not a built file, and `src/App.jsx` redirects
+anything that is not a page using `resolveRedirect` from `src/routes.js`. That is the only router; when adding a
+page, add its path to `src/routes.js` and a `<Route>` in `src/App.jsx`.
 
-- `api/router.mjs` — the Vercel function; `vercel.json` serves the app for real page paths and sends every other path there for a 302 redirect.
-- `vite.config.js` — the same redirects for `npm run dev` / `npm run preview`.
-- `src/App.jsx` — in-app URL changes (back / forward) after the app has loaded.
+### Talking to the API
 
-When adding a page, add its path to `src/routes.js` and to the `/index.html` rewrites in `vercel.json`.
+`src/store/api.js` calls `VITE_API_URL + /api/...` (empty in dev, where Vite proxies `/api` to `localhost:3001`).
+If no API answers, the app shows "Can't reach the server". The bundled demo snapshot (`src/demo/snapshot.json`,
+regenerate with `npm run demo:snapshot` in `backend/`) is used only when the build sets `VITE_DEMO_FALLBACK=true`.
+All build-time settings are in [`.env.example`](.env.example).
 
 ### Phones and computers
 
@@ -92,5 +94,5 @@ src/
   pages/customer|admin|owner/   one component per page
 ```
 
-State is in memory only, exactly like the prototype: it is shared across pages while you navigate
-inside the app and resets on a full page reload.
+Everything the server owns is loaded from the API (`GET /api/state`, polled every 5 s) and every write answers with a
+fresh snapshot. Only the owner's sign-in token and UI choices live in the browser.

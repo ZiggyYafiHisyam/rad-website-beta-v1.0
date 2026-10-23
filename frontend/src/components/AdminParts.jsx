@@ -126,10 +126,31 @@ export function BookingRows() {
     <div key={b.id} style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr 0.6fr 0.6fr 1.15fr", gap: "8px", padding: "10px 14px", fontSize: "12.5px", alignItems: "center", borderBottom: i < list.length - 1 ? "1px solid var(--border)" : undefined }}>
       <span>{b.room}</span>
       <span style={{ color: "var(--text-dim)" }}>{b.cust}{b.memberPhone ? <>{' '}<span className="pill owner" style={{ fontSize: "9px", padding: "2px 6px", verticalAlign: "middle" }}>★</span></> : null}</span>
-      <span style={{ color: "var(--text-dim)" }}>{b.time} · {b.hours}j</span>
+      <span style={{ color: "var(--text-dim)" }}>{b.time} · {b.hours}j{b.releaseAt ? <span style={{ display: "block", fontSize: "9.5px", color: "var(--text-faint)" }}>no-show at {b.releaseAt}</span> : null}</span>
       <span className={'pill ' + (b.method === 'Cash' ? 'booked' : 'available')} style={{ fontSize: "10px" }}>{b.method}</span>
       <span style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
         <span className="btn sm primary" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => bookingStart(b.id)}>Start session</span>
+        <span className="btn sm ghost" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => adminOpenEditModal(b.id)}>Edit</span>
+      </span>
+    </div>
+  ));
+}
+
+/* ---------- Bookings for later days: visible for planning, startable on the day ---------- */
+export function UpcomingBookingRows() {
+  const S = useStore();
+  const list = S.upcomingBookings || [];
+  if (!list.length) {
+    return <div style={{ padding: "13px 14px", fontSize: "12px", color: "var(--text-faint)" }}>No bookings for the coming days yet.</div>;
+  }
+  return list.map((b, i) => (
+    <div key={b.id} style={{ display: "grid", gridTemplateColumns: "0.9fr 1fr 0.9fr 0.6fr 0.6fr 0.7fr", gap: "8px", padding: "10px 14px", fontSize: "12.5px", alignItems: "center", borderBottom: i < list.length - 1 ? "1px solid var(--border)" : undefined }}>
+      <span style={{ color: "var(--blue-bright)" }}>{b.dateLabel}</span>
+      <span>{b.room}</span>
+      <span style={{ color: "var(--text-dim)" }}>{b.cust}{b.memberPhone ? <>{' '}<span className="pill owner" style={{ fontSize: "9px", padding: "2px 6px", verticalAlign: "middle" }}>★</span></> : null}</span>
+      <span style={{ color: "var(--text-dim)" }}>{b.time} · {b.hours}j</span>
+      <span className={'pill ' + (b.method === 'Cash' ? 'booked' : 'available')} style={{ fontSize: "10px" }}>{b.method}</span>
+      <span style={{ display: "flex", justifyContent: "flex-end" }}>
         <span className="btn sm ghost" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => adminOpenEditModal(b.id)}>Edit</span>
       </span>
     </div>

@@ -1,32 +1,44 @@
-/* RAD PlayStation backend: REST API + (in production) the built React app.
+/* RAD PlayStation backend: the JSON API only.
      dev:   npm run dev here (port 3001) + npm run dev in /frontend (Vite proxies /api)
-     prod:  npm run build in /frontend, then npm start here — one server does both */
+     prod:  Railway runs this (see /railway.json, backend/Dockerfile); the
+            frontend is a static build on Vercel that calls it through VITE_API_URL */
 import express from 'express';
 import path from 'node:path';
-import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createDb } from './db.js';
 import { attachUser } from './auth.js';
 import api from './routes/api.js';
 import { HttpError } from './util.js';
-import { resolveRedirect } from '../../frontend/src/routes.js';
+import { releaseNoShows } from './services/noshow.js';
+import { turnstileEnabled } from './guard.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const DIST = path.resolve(here, '../../frontend/dist');
+const PROD = process.env.NODE_ENV === 'production';
+
+/* CORS_ORIGIN=https://rad.vercel.app,https://radplaystation.id (comma-separated).
+   Exact origins only; '*' is refused in production. */
+function corsOrigins() {
+  const list = (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean);
+  if (PROD && list.includes('*')) throw new Error("CORS_ORIGIN='*' is not allowed in production — list the site's real origin(s).");
+  return list;
+}
 
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', process.env.TRUST_PROXY ? 1 : false);
+  app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY || 1 : false);
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    if (PROD) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
   });
-  /* Frontend hosted elsewhere (e.g. Vercel)? CORS_ORIGIN=https://your-site.vercel.app (comma-separate several) */
-  const origins = (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim()).filter(Boolean);
+
+  /* The frontend lives on another origin (Vercel), so the browser needs CORS.
+     Auth is a Bearer token, not a cookie, so no credentials mode is involved. */
+  const origins = corsOrigins();
   if (origins.length) {
     app.use('/api', (req, res, next) => {
       const o = req.headers.origin;
@@ -35,6 +47,7 @@ export function createApp(db) {
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Max-Age', '600');
       }
       if (req.method === 'OPTIONS') return res.sendStatus(204);
       next();
@@ -42,21 +55,8 @@ export function createApp(db) {
   }
   app.use('/api', express.json({ limit: '100kb' }), attachUser, api(db));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown API route' }));
-
-  /* ---- the built site, with the same URL map as api/router.mjs ---- */
-  if (fs.existsSync(DIST)) {
-    app.use('/assets', express.static(path.join(DIST, 'assets'), { immutable: true, maxAge: '1y' }));
-    app.use(express.static(DIST, { index: false }));
-    app.get(/.*/, (req, res) => {
-      const target = resolveRedirect(req.path);
-      if (target) {
-        const q = req.url.indexOf('?');
-        return res.redirect(302, target + (q === -1 ? '' : req.url.slice(q)));
-      }
-      res.setHeader('Cache-Control', 'no-store');
-      res.sendFile('index.html', { root: DIST });
-    });
-  }
+  app.get('/', (req, res) => res.json({ ok: true, service: 'rad-playstation-api', health: '/api/health' }));
+  app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
   /* eslint-disable-next-line no-unused-vars */
   app.use((err, req, res, next) => {
@@ -75,8 +75,31 @@ export function createApp(db) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const db = createDb();
   const port = +process.env.PORT || 3001;
-  createApp(db).listen(port, () => {
-    console.log('RAD backend listening on http://localhost:' + port);
-    if (!fs.existsSync(DIST)) console.log('(frontend/dist not built — API only. Use the Vite dev server for the UI.)');
+  const origins = corsOrigins();
+  if (PROD && !origins.length) console.warn('[warn] CORS_ORIGIN is empty — the Vercel site will not be able to call this API.');
+  if (PROD && !process.env.TRUST_PROXY) console.warn('[warn] TRUST_PROXY is unset — rate limits will see the proxy IP, not the visitor.');
+  if (PROD && !turnstileEnabled()) console.warn('[warn] TURNSTILE_SECRET_KEY is unset — the booking form runs without a captcha.');
+
+  /* No-show release keeps running even when nobody has the site open */
+  const sweep = setInterval(() => {
+    try { releaseNoShows(db); } catch (e) { console.error('no-show sweep failed:', e.message); }
+  }, 60000);
+
+  const server = createApp(db).listen(port, () => {
+    console.log('RAD backend listening on port ' + port + (PROD ? ' (production)' : ''));
   });
+
+  /* Railway stops a deployment with SIGTERM: finish requests, then close the
+     database cleanly so the WAL is checkpointed before Litestream's last sync */
+  const stop = (sig) => {
+    console.log(sig + ' received — shutting down');
+    clearInterval(sweep);
+    server.close(() => {
+      try { db.close(); } catch (e) { /* already closed */ }
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 8000).unref();
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
 }

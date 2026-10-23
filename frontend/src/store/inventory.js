@@ -28,6 +28,7 @@ export function liveBooked() {
 
 export function bookingById(id) {
   for (let i = 0; i < S.todayBookings.length; i++) { if (S.todayBookings[i].id === id) return S.todayBookings[i]; }
+  for (let i = 0; i < S.upcomingBookings.length; i++) { if (S.upcomingBookings[i].id === id) return S.upcomingBookings[i]; }
   return null;
 }
 
@@ -97,7 +98,7 @@ export async function ownerSaveSnacks() {
 export function ownerOpenRateEditor() {
   const running = S.LIVE_ROOMS.filter((r) => S.billingState[r.id] && S.billingState[r.id].running);
   S.ui.rateEditor = {
-    rows: S.LIVE_ROOMS.map((r) => ({ id:r.id, name:r.name, rate:r.rate, weekend:(r.weekend || r.rate) })),
+    rows: S.LIVE_ROOMS.map((r) => ({ id:r.id, name:r.name, rate:r.rate })),
     warn: running.length
       ? running.length + (running.length > 1 ? ' sessions' : ' session') + ' running right now (' + running.map((r) => r.name).join(', ') + ') — ' + (running.length > 1 ? 'those keep their current rates' : 'that keeps its current rate') + ' until the bill is closed.'
       : null
@@ -114,11 +115,11 @@ export async function ownerSaveRates() {
   const rateDraft = S.ui.rateEditor.rows;
   for (let i = 0; i < rateDraft.length; i++) {
     const d = rateDraft[i];
-    const wd = parseInt(String(d.rate).replace(/[^0-9]/g, ''), 10);
-    const we = parseInt(String(d.weekend).replace(/[^0-9]/g, ''), 10);
-    if (isNaN(wd) || wd <= 0 || isNaN(we) || we <= 0) { alert('Enter a weekday and weekend rate for ' + d.name + '.'); return; }
+    const rate = parseInt(String(d.rate).replace(/[^0-9]/g, ''), 10);
+    if (isNaN(rate) || rate < 1000) { alert('Enter an hourly rate for ' + d.name + ' (at least Rp 1.000).'); return; }
   }
-  const changes = await run(() => api('PUT', '/owner/rates', { rows: rateDraft }));
+  const rows = rateDraft.map((d) => ({ id: d.id, rate: parseInt(String(d.rate).replace(/[^0-9]/g, ''), 10) }));
+  const changes = await run(() => api('PUT', '/owner/rates', { rows }));
   if (!changes) return;
   ownerCloseRateEditor();
   if (changes.length) docOpen('Rates updated', { kind:'rates', changes:changes }, 'Running sessions keep the rate they started on.');

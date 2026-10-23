@@ -6,7 +6,7 @@ import {
 import { Page } from '../../components/Phone';
 import OperatorLayout from '../../components/OperatorNav';
 import { IMG } from '../../assets/images';
-import { BillingBox, NoticeList, LowStockList, PendingRequests, BookingRows, RefundableRows } from '../../components/AdminParts';
+import { BillingBox, NoticeList, LowStockList, PendingRequests, BookingRows, UpcomingBookingRows, RefundableRows } from '../../components/AdminParts';
 
 export default function AdminHome() {
   const S = useStore();
@@ -120,6 +120,21 @@ export default function AdminHome() {
                 <span style={{ textAlign: "right" }}>Action</span>
               </div>
               <div id="booking-rows"><BookingRows /></div>
+            </div>
+            <div className="row" style={{ margin: "26px 0 2px" }}>
+              <div className="section-label" style={{ margin: "0" }}>Upcoming bookings</div>
+              <span style={{ fontSize: "10.5px", color: "var(--text-faint)" }}>Next {S.bookingRules.daysAhead} days · start them on the day · unclaimed bookings release {S.bookingRules.graceMin} min after start</span>
+            </div>
+            <div className="adm-table card" style={{ padding: "0", overflow: "hidden", marginTop: "8px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "0.9fr 1fr 0.9fr 0.6fr 0.6fr 0.7fr", gap: "8px", padding: "9px 14px", fontSize: "10.5px", color: "var(--text-faint)", borderBottom: "1px solid var(--border)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <span>Date</span>
+                <span>TV / Room</span>
+                <span>Customer</span>
+                <span>Time</span>
+                <span>Method</span>
+                <span style={{ textAlign: "right" }}>Action</span>
+              </div>
+              <div id="upcoming-booking-rows"><UpcomingBookingRows /></div>
             </div>
             <div className="row" style={{ margin: "26px 0 2px" }}>
               <div className="section-label" style={{ margin: "0" }}>Paid this shift — refunds</div>

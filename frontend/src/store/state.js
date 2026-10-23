@@ -34,7 +34,6 @@ export const PAGE_URLS = {
   'customer-table':                '/tv/1',
   'customer-payment-cash':         '/payment/cash/1',
   'customer-payment-qris-pending': '/payment/qris/1',
-  'customer-payment-qris-paid':    '/payment/qris/1?paid=true',
   'customer-member':               '/member',
   'customer-feedback':             '/feedback',
   'admin-login':                   '/admin/login',
@@ -81,27 +80,6 @@ export const ROOM_META = {
   'billing-lounge':  { type:'room', console:'ps4', amen:'Max 10 · PS 4, Netflix, Board Game, Meeting Table' }
 };
 
-export const STAT_MONTHS = [
-  { label:'September 2026', total:12400000, disc:-42000, days:30, tx:284 },
-  { label:'August 2026',    total:11850000, disc:-18000, days:31, tx:271 },
-  { label:'July 2026',      total:12960000, disc:-65000, days:31, tx:298 },
-  { label:'June 2026',      total:10740000, disc:-31000, days:30, tx:246 },
-  { label:'May 2026',       total:11200000, disc:-22000, days:31, tx:259 }
-];
-
-/* Occupancy per unit — the same numbers the occupancy chart draws.
-   Revenue share is occupancy x the owner's current rate, so a price
-   change on Stock & Rewards moves this breakdown too. */
-export const STAT_OCC = {
-  'billing-tv1':62, 'billing-tv2':74, 'billing-tv3':55, 'billing-tv4':48,
-  'billing-tv5':39, 'billing-private':81, 'billing-vip':88, 'billing-lounge':67
-};
-export const STAT_OPERATORS = [
-  { name:'Qori',  share:0.38, gap:0 },
-  { name:'Zeke',  share:0.34, gap:-17000 },
-  { name:'Mutya', share:0.28, gap:-3000 }
-];
-
 /* Everything the server owns. hydrate() (store/api.js) resets these to the
    values below and then fills in whatever the caller's role is allowed to see. */
 export function staffDefaults() {
@@ -111,17 +89,22 @@ export function staffDefaults() {
     activeOperator: '',
     operatorNames: [],
     slotsTaken: {},
+    slotsByDate: {},
+    bookingDates: [],
+    bookingRules: { daysAhead: 7, graceMin: 15, openHour: 10, slotCount: 14, tz: 'Asia/Jakarta' },
     POINT_BLOCK_PTS: 5,
     POINT_BLOCK_RP: 5000,
     LIVE_ROOMS: [],
     addOns: [],
     rewardCatalog: [],
     roomMaintenance: {},
+    roomStatus: {},
     ownerOperators: [],
     snackStock: [],
     billingState: {},
     sessionCharges: {},
     todayBookings: [],
+    upcomingBookings: [],
     ownerMembers: [],
     memberRequests: [],
     ownerNotices: [],
@@ -148,6 +131,8 @@ export const S = {
   tvRangeStart: null,
   tvRangeEnd: null,
   custRoomId: 'billing-tv1',
+  custDate: '',                    // play date picked on the TV page ('' = today)
+  custCaptcha: '',                 // Cloudflare Turnstile token for the booking form
   tvAddonQty: {},
   tvVenue: { name: 'TV 1', type: 'tv', console: 'ps5' },
   tvGalleryIndex: 0,
@@ -173,6 +158,8 @@ export const S = {
   opReqStatus: null,
 
   /* ---- owner desktop console / lists ---- */
+  ownerStats: null,                // GET /api/owner/stats — real figures behind Statistics + reports
+  ownerStatsAt: 0,
   statMonthIdx: 0,
   statRange: { type:'month' },
   statGrain: 'week',

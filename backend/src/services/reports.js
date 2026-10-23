@@ -1,7 +1,7 @@
-/* Real aggregates over the stored receipts and refunds — for the owner's
-   own analysis and accounting export. (The Statistics screens in the UI still
-   draw from their built-in demo month table.) */
-import { fmtDate } from '../util.js';
+/* Real aggregates over the stored receipts, refunds and shift closings —
+   the owner's Statistics screens, the monthly report and the accounting
+   export all read from here. Nothing on those screens is estimated. */
+import { fmtDate, parts, zonedTs } from '../util.js';
 
 const clampDays = (d) => Math.min(366, Math.max(1, parseInt(d, 10) || 30));
 
@@ -39,4 +39,94 @@ export function receiptsCsv(db, days) {
     'RCP-' + r.seq, r.date, r.room, r.cust, r.hours, r.room_amt, r.total, r.method, r.by,
     r.member_name, r.pts, r.note, r.reason].map(csvCell).join(',')));
   return lines.join('\n');
+}
+
+/* ---------- Statistics + monthly report data ----------
+   One call returns everything the owner's Statistics screens and the monthly
+   report need for the last N months, bucketed per day in the shop's timezone:
+     days       revenue, transactions, cash/QRIS, rental vs F&B, refunds, drawer gaps
+     hours      revenue per hour of day (single-day trend, busy-hours chart)
+     rooms      revenue + hours played per unit per day (occupancy)
+     operators  revenue taken + drawer gap per operator per day
+     snacks     units and rupiah sold per item per month (F&B ledger)
+   The browser filters by month / week / date and sums; amounts are rupiah. */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const pad = (n) => (n < 10 ? '0' + n : '' + n);
+const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+export function stats(db, monthsBack) {
+  const n = Math.min(12, Math.max(1, parseInt(monthsBack, 10) || 6));
+  const now = parts(Date.now());
+  const months = [];
+  let y = now.y, m = now.m;
+  for (let i = 0; i < n; i++) {
+    months.push({ key: y + '-' + pad(m), y, m, label: MONTH_NAMES[m - 1] + ' ' + y, days: daysIn(y, m) });
+    m -= 1;
+    if (!m) { m = 12; y -= 1; }
+  }
+  const oldest = months[months.length - 1];
+  const since = zonedTs(oldest.y, oldest.m, 1, 0, 0);
+
+  const days = {}, hours = {}, rooms = {}, ops = {}, snacks = {};
+  const dayOf = (ts) => {
+    const q = parts(ts);
+    const key = q.y + '-' + pad(q.m) + '-' + pad(q.d);
+    if (!days[key]) {
+      days[key] = {
+        key, y: q.y, m: q.m, d: q.d, wd: WEEKDAYS.indexOf(q.weekday),
+        total: 0, tx: 0, cash: 0, qris: 0, rent: 0, fnb: 0,
+        refunds: 0, refundCount: 0, disc: 0, shifts: 0, bookings: 0, ops: []
+      };
+    }
+    return { D: days[key], q };
+  };
+  const bump = (map, key, init, fn) => { if (!map[key]) map[key] = init(); fn(map[key]); };
+
+  db.prepare('SELECT * FROM receipts WHERE ts>=? ORDER BY ts').all(since).forEach((r) => {
+    const { D, q } = dayOf(r.ts);
+    const charges = JSON.parse(r.charges || '[]');
+    const snackAmt = charges.filter((c) => c.kind === 'snack').reduce((t, c) => t + c.qty * c.price, 0);
+    D.total += r.total; D.tx += 1;
+    if (r.method === 'Cash') D.cash += r.total; else D.qris += r.total;
+    D.fnb += snackAmt; D.rent += r.total - snackAmt;
+    if (r.kind !== 'counter') D.bookings += 1;
+    if (D.ops.indexOf(r.by) === -1) D.ops.push(r.by);
+    bump(hours, D.key + '|' + q.h, () => ({ key: D.key, h: q.h, total: 0, tx: 0 }), (o) => { o.total += r.total; o.tx += 1; });
+    if (r.kind !== 'counter') {
+      bump(rooms, D.key + '|' + r.room, () => ({ key: D.key, room: r.room, total: 0, hours: 0 }),
+        (o) => { o.total += r.total - snackAmt; o.hours += r.hours || 0; });
+    }
+    bump(ops, D.key + '|' + r.by, () => ({ key: D.key, by: r.by, total: 0, disc: 0 }), (o) => { o.total += r.total; });
+    charges.filter((c) => c.kind === 'snack').forEach((c) => {
+      bump(snacks, q.y + '-' + pad(q.m) + '|' + c.name, () => ({ month: q.y + '-' + pad(q.m), name: c.name, qty: 0, amount: 0 }),
+        (o) => { o.qty += c.qty; o.amount += c.qty * c.price; });
+    });
+  });
+
+  /* approved refunds count on the day the owner settled them */
+  db.prepare("SELECT * FROM refunds WHERE status='approved' AND COALESCE(settled_ts, ts)>=?").all(since).forEach((r) => {
+    const { D } = dayOf(r.settled_ts || r.ts);
+    D.refunds += r.amount; D.refundCount += 1;
+  });
+
+  db.prepare('SELECT * FROM shifts WHERE ts>=?').all(since).forEach((s) => {
+    const { D } = dayOf(s.ts);
+    D.disc += s.disc; D.shifts += 1;
+    if (D.ops.indexOf(s.by) === -1) D.ops.push(s.by);
+    bump(ops, D.key + '|' + s.by, () => ({ key: D.key, by: s.by, total: 0, disc: 0 }), (o) => { o.disc += s.disc; });
+  });
+
+  const byKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  return {
+    generatedFor: fmtDate(Date.now()),
+    today: now.y + '-' + pad(now.m) + '-' + pad(now.d),
+    months,
+    days: Object.values(days).sort(byKey),
+    hours: Object.values(hours).sort(byKey),
+    rooms: Object.values(rooms).sort(byKey),
+    operators: Object.values(ops).sort(byKey),
+    snacks: Object.values(snacks)
+  };
 }

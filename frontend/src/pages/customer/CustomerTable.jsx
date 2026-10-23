@@ -4,9 +4,11 @@ import {
   useStore, bookAndPay, custIdMode, custMemberCheck, showPage, rupiah, TV_SLOTS, tvIsAvailable, selectSlot, selectMethod,
   roomIdFromParam, selectRoom, custRateFor, liveRoomById, ROOM_META,
   tvGalleryShow, custSetField, tvCalcPrice, tvAddonTotal, tvAddonCount, tvActiveConsole, tvAddonFits, tvSetAddon,
-  addonFree, pointsFor, memberHeadroom, MEMBER_POINT_CAP
+  addonFree, pointsFor, memberHeadroom, MEMBER_POINT_CAP, priceFor, custActiveDate, custPickDate
 } from '../../store';
 import { Page, Phone } from '../../components/Phone';
+import Turnstile from '../../components/Turnstile';
+import PrivacyNote from '../../components/PrivacyNote';
 import { IMG } from '../../assets/images';
 
 const GALLERY = [IMG["lounge-room.jpg"], IMG["lounge-room-2.jpg"], IMG["lounge-room-3.jpg"]];
@@ -80,10 +82,24 @@ function TvPoints({ roomAmt }) {
     : <span style={{ color: "var(--amber)" }}>Poin kamu penuh ({MEMBER_POINT_CAP}) — tukar dulu di counter.</span>;
 }
 
-/* Price line: 1 jam / 2 jam / 3 jam for the room being booked, same discount rule as tvCalcPrice */
+/* Price line: 1 jam / 2 jam / 3 jam for the room being booked — the same rule the server bills with */
 function priceLine(rate) {
-  const p = (h) => rate * h - Math.min(h - 1, 2) * 5000;
-  return [1, 2, 3].map((h) => ({ h: h, k: Math.round(p(h) / 1000) + 'k' }));
+  return [1, 2, 3].map((h) => ({ h: h, k: Math.round(priceFor(rate, h) / 1000) + 'k' }));
+}
+
+/* Play date chips: today and the next days the shop takes bookings for */
+function DateChips() {
+  const S = useStore();
+  const active = custActiveDate();
+  if (S.bookingDates.length < 2) return null;
+  return (
+    <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "4px", marginBottom: "10px", WebkitOverflowScrolling: "touch" }}>
+      {S.bookingDates.map((d) => (
+        <span key={d.date} className="chip" onClick={() => custPickDate(d.date)}
+          style={{ ...(d.date === active ? CHIP_ON : CHIP_OFF), margin: "0", whiteSpace: "nowrap", flexShrink: "0" }}>{d.label}</span>
+      ))}
+    </div>
+  );
 }
 
 export default function CustomerTable() {
@@ -107,6 +123,10 @@ export default function CustomerTable() {
   const hours = hasRange ? (S.tvRangeEnd - S.tvRangeStart) + 1 : 0;
   const startLabel = hasRange ? (10 + S.tvRangeStart) + '.00' : '';
   const endLabel = hasRange ? (10 + S.tvRangeEnd + 1) + '.00' : '';
+  const playDate = custActiveDate();
+  const dateObj = S.bookingDates.find((d) => d.date === playDate);
+  const dateLabel = dateObj ? dateObj.label : '';
+  const grace = S.bookingRules.graceMin || 15;
   const roomAmt = hasRange ? tvCalcPrice(hours) : 0;
   /* Running total strip — same rules as tvRenderSlots() */
   let totalShown, addonsShown, addonsLabel = '', addonsPrice = '', hoursLabel = '', priceLabel = '';
@@ -120,7 +140,7 @@ export default function CustomerTable() {
   } else {
     totalShown = true;
     addonsShown = addonCount > 0;
-    hoursLabel = hours + ' jam \u00b7 ' + startLabel + '\u2013' + endLabel;
+    hoursLabel = dateLabel + ' \u00b7 ' + hours + ' jam \u00b7 ' + startLabel + '\u2013' + endLabel;
     priceLabel = 'Rp ' + (roomAmt + addonSum).toLocaleString('id-ID');
     addonsLabel = 'Room ' + rupiah(roomAmt) + ' + ' + addonCount + ' add-on' + (addonCount > 1 ? 's' : '');
     addonsPrice = '+ ' + rupiah(addonSum);
@@ -164,7 +184,8 @@ export default function CustomerTable() {
             <span className="step-num">1</span>
             <span className="step-title">Pilih jam main</span>
           </div>
-          <div className="step-hint">Tap jam mulai, lalu tap jam selesai.</div>
+          <div className="step-hint">Pilih tanggal, lalu tap jam mulai dan jam selesai. Booking bisa sampai {S.bookingRules.daysAhead} hari ke depan.</div>
+          <DateChips />
           <div id="tv-slot-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "7px", marginBottom: "9px" }}>
             {TV_SLOTS.map((sl) => {
               const inRange = S.tvRangeStart !== null && sl.idx >= S.tvRangeStart && sl.idx <= S.tvRangeEnd;
@@ -191,7 +212,7 @@ export default function CustomerTable() {
               Pilihan kamu
             </span>
           </div>
-          <div id="tv-slot-echo" style={{ display: S.tvRangeStart === null ? "none" : "block", fontSize: "11.5px", color: "var(--blue-bright)", background: "rgba(47,143,255,0.08)", border: "1px solid rgba(95,178,255,0.25)", borderRadius: "9px", padding: "9px 11px" }}>{S.tvRangeStart === null ? '' : 'Kamu main ' + hours + ' jam · ' + startLabel + '–' + endLabel}</div>
+          <div id="tv-slot-echo" style={{ display: S.tvRangeStart === null ? "none" : "block", fontSize: "11.5px", color: "var(--blue-bright)", background: "rgba(47,143,255,0.08)", border: "1px solid rgba(95,178,255,0.25)", borderRadius: "9px", padding: "9px 11px" }}>{S.tvRangeStart === null ? '' : 'Kamu main ' + (dateObj && dateObj.label.indexOf(',') === -1 ? dateLabel.toLowerCase() : dateLabel) + ' · ' + hours + ' jam · ' + startLabel + '–' + endLabel}</div>
           <div className="step-head">
             <span className="step-num">2</span>
             <span className="step-title">
@@ -243,7 +264,8 @@ export default function CustomerTable() {
             <div className={'btn ghost payment-method-btn' + (S.tvPaymentMethod === 'Cash di Lokasi' ? ' selected' : '')} onClick={() => selectMethod('Cash di Lokasi')}>Cash di Lokasi</div>
             <div className={'btn ghost payment-method-btn' + (S.tvPaymentMethod === 'QRIS' ? ' selected' : '')} onClick={() => selectMethod('QRIS')}>QRIS</div>
           </div>
-          <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "8px" }}>Bayar cash: datang maks. 5 menit sebelum jam main, lewat dari itu booking otomatis batal.</div>
+          <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "8px" }}>Datang dan tunjukkan kode booking ke operator. Kalau belum datang {grace} menit setelah jam mulai, booking otomatis dilepas.</div>
+          <PrivacyNote />
           <div style={{ height: "6px" }} />
         </div>
         <div style={{ padding: "14px 18px 20px", borderTop: "1px solid var(--border)" }}>
@@ -262,6 +284,7 @@ export default function CustomerTable() {
             </div>
             <div id="tv-total-points" style={{ display: pointsShown ? "block" : "none", fontSize: "11px", color: "var(--green)", borderTop: "1px solid var(--border)", paddingTop: "6px", marginTop: "2px" }}><TvPoints roomAmt={roomAmt} /></div>
           </div>
+          <Turnstile />
           <div className="btn primary" onClick={bookAndPay}>Book and continue to payment</div>
         </div>
       </Phone>

@@ -1,17 +1,17 @@
-import { S, STAT_MONTHS, STAT_OPERATORS } from './state';
-import { statFigures } from './stats';
+import { S } from './state';
+import { statFigures, statMonthByIdx, statDays, statLoad } from './stats';
 import { docOpen } from './docs';
 
 /* ================= LAPORAN BULANAN (downloadable report) =================
    Modelled on the owner's existing Google Sheets: a daily cash ledger
    (Laporan Keuangan Bulanan) and a stock/margin table (Laporan Penjualan
-   Makanan & Minuman), both driven by live app data.
+   Makanan & Minuman). Every number comes from stored receipts, approved
+   refunds and shift closings (GET /api/owner/stats) — nothing is estimated.
 
    A report always covers the WHOLE month the dropdown names — the in-card
    range filter is for reading on screen, not for what gets downloaded. */
 
 let RPT_BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-let RPT_HARI = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 let RPT_EN2ID = { January:'Januari', February:'Februari', March:'Maret', April:'April', May:'Mei',
   June:'Juni', July:'Juli', August:'Agustus', September:'September', October:'Oktober',
   November:'November', December:'Desember' };
@@ -21,6 +21,14 @@ export function rptMonthId(label){
   return (RPT_EN2ID[p[0]] || p[0]) + ' ' + (p[1] || '');
 }
 
+/* Text that came from people (customer names, refund reasons…) goes into the
+   printable HTML report — escape it so it can never run as markup there. */
+function esc(v){
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function statReportRows(){
   let savedRange = S.statRange, savedGrain = S.statGrain;
   S.statRange = { type:'month' };
@@ -28,97 +36,75 @@ function statReportRows(){
   let f = statFigures();
   S.statRange = savedRange;
   S.statGrain = savedGrain;
-  let cash = Math.round(f.total * 0.46 / 1000) * 1000;
-  let qris = f.total - cash;
-  return { f:f, cash:cash, qris:qris };
+  return { f:f, cash:f.cash, qris:f.qris };
+}
+
+/* Refunds the owner approved inside the report month */
+function rptRefunds(m){
+  return (S.refunds || []).filter(function(x){
+    if(x.status !== 'approved') return false;
+    let p = String(x.date).split(' ');
+    let mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(p[1]) + 1;
+    return +p[2] === m.y && mon === m.m;
+  });
 }
 
 /* ---------- Sheet 1: daily cash ledger ---------- */
 function rptDailyLedger(){
-  let m = STAT_MONTHS[S.statMonthIdx];
-  let isCurrent = S.statMonthIdx === 0;
-  let ops = STAT_OPERATORS.map(function(o){ return o.name; });
-
-  /* Same day-shape the Statistics page uses, then scaled so the rows add up
-     to exactly the month total the app shows on screen. */
-  let raw = [], sum = 0;
-  for(let d = 1; d <= m.days; d++){
-    let w = 0.8 + ((d * 7) % 10) / 20;
-    raw.push(w); sum += w;
-  }
-
-  /* Expenses: owner-approved refunds land on the day they were settled */
-  let expenseByDay = {};
-  (S.refunds || []).forEach(function(r){
-    if(r.status !== 'approved') return;
-    let day = parseInt(String(r.date).split(' ')[0], 10);
-    if(!day) return;
-    expenseByDay[day] = (expenseByDay[day] || 0) + r.amount;
-  });
-
-  /* The stock table is the source of truth for the F&B line, so the two
-     sheets agree on the same number instead of drifting by rounding. */
-  let fnbTarget = rptStockLedger().totals.totalJual;
+  let m = statMonthByIdx(S.statMonthIdx);
+  let all = [];
+  for(let d = 1; d <= m.days; d++) all.push(d);
+  /* the current month stops at today — no empty rows for days still to come */
+  let today = S.ownerStats && S.ownerStats.today;
+  let days = statDays(m, all).filter(function(r){ return !today || r.key <= today; });
 
   let rows = [], run = 0;
   let totals = { sewa:0, fnb:0, masuk:0, keluar:0, saldo:0, tunai:0 };
-  for(let i = 0; i < m.days; i++){
-    let day = i + 1;
-    let share = raw[i] / sum;
-    let last = (i === m.days - 1);
-    /* Every row is rounded, then the final row absorbs the remainder so the
-       JUMLAH line ties exactly to the headline figures. */
-    let pemasukan = last ? (m.total - totals.masuk) : Math.round(m.total * share / 500) * 500;
-    let fnb = last ? (fnbTarget - totals.fnb) : Math.round(fnbTarget * share / 500) * 500;
-    let sewa = pemasukan - fnb;
-    let keluar = isCurrent ? (expenseByDay[day] || 0) : 0;
-    let saldo = pemasukan - keluar;
-    let tunai = Math.round(saldo * 0.46 / 500) * 500;
+  days.forEach(function(r){
+    let saldo = r.total - r.refunds;
     run += saldo;
     rows.push({
-      day: day,
-      tanggal: day + ' ' + rptMonthId(m.label),
-      petugas: ops[(day - 1) % ops.length],
-      sewa: sewa, fnb: fnb,
-      pemasukan: pemasukan, keluar: keluar,
-      saldo: saldo, tunai: tunai, kumulatif: run
+      day: r.d,
+      tanggal: r.d + ' ' + rptMonthId(m.label),
+      petugas: r.ops && r.ops.length ? r.ops.join(', ') : '–',
+      sewa: r.rent, fnb: r.fnb,
+      pemasukan: r.total, keluar: r.refunds,
+      saldo: saldo, tunai: r.cash, kumulatif: run
     });
-    totals.sewa += sewa; totals.fnb += fnb; totals.masuk += pemasukan;
-    totals.keluar += keluar; totals.saldo += saldo; totals.tunai += tunai;
-  }
-  return { rows:rows, totals:totals, monthId: rptMonthId(m.label), days:m.days };
+    totals.sewa += r.rent; totals.fnb += r.fnb; totals.masuk += r.total;
+    totals.keluar += r.refunds; totals.saldo += saldo; totals.tunai += r.cash;
+  });
+  return { rows:rows, totals:totals, monthId: rptMonthId(m.label), days:rows.length, month:m };
 }
 
-/* ---------- Sheet 2: stock + margin ---------- */
+/* ---------- Sheet 2: food & drink sold, at cost and at price ----------
+   The app records what was SOLD (receipts) and what is on the shelf now; it
+   has no purchase log, so "barang masuk" is not invented here. */
 function rptStockLedger(){
-  let r = statReportRows();
-  let fnbRevenue = Math.round(r.f.total * 0.15);
+  let m = statMonthByIdx(S.statMonthIdx);
+  let sold = {};
+  ((S.ownerStats && S.ownerStats.snacks) || []).forEach(function(x){
+    if(x.month === m.key) sold[x.name] = x;
+  });
+  let names = S.snackStock.map(function(s){ return s.name; });
+  Object.keys(sold).forEach(function(n){ if(names.indexOf(n) === -1) names.push(n); });
 
-  /* Split the month's F&B revenue across the catalogue by value, then turn
-     each share back into units sold at that item's selling price. */
-  let weights = S.snackStock.map(function(s, i){ return (s.price || 1) * (1.15 - (i % 4) * 0.12); });
-  let wsum = weights.reduce(function(a, b){ return a + b; }, 0) || 1;
-
-  let items = S.snackStock.map(function(s, i){
-    let code = s.code || ('B-' + (i + 1));
+  let items = names.map(function(name, i){
+    let s = S.snackStock.find(function(x){ return x.name === name; }) || { name:name, code:'—', cost:0, price:0, qty:null, low:5 };
+    let q = sold[name] ? sold[name].qty : 0;
+    let jual = sold[name] ? sold[name].amount : 0;
     let cost = s.cost || 0;
-    let jual = s.price || 0;
-    let keluar = Math.max(0, Math.round(fnbRevenue * (weights[i] / wsum) / (jual || 1)));
-    let akhir = s.qty || 0;
-    let masuk = keluar + akhir;          /* started the month empty, bought what it sold plus what is left */
     return {
-      code: code, nama: s.name, beli: cost, jual: jual,
-      awal: 0, masuk: masuk, keluar: keluar, akhir: akhir,
-      totalBeli: masuk * cost,
-      totalJual: keluar * jual,
-      laba: keluar * (jual - cost),
-      low: akhir <= (s.low || 5)
+      code: s.code || ('B-' + (i + 1)), nama: name, beli: cost, jual: s.price || 0,
+      keluar: q, akhir: s.qty, totalBeli: q * cost, totalJual: jual,
+      laba: jual - q * cost,
+      low: s.qty !== null && s.qty <= (s.low || 5)
     };
   });
 
-  let t = { masuk:0, keluar:0, akhir:0, totalBeli:0, totalJual:0, laba:0 };
+  let t = { keluar:0, akhir:0, totalBeli:0, totalJual:0, laba:0 };
   items.forEach(function(x){
-    t.masuk += x.masuk; t.keluar += x.keluar; t.akhir += x.akhir;
+    t.keluar += x.keluar; t.akhir += (x.akhir || 0);
     t.totalBeli += x.totalBeli; t.totalJual += x.totalJual; t.laba += x.laba;
   });
   return { items:items, totals:t };
@@ -128,13 +114,18 @@ function rptStockLedger(){
 function rptUnitLedger(){
   let r = statReportRows();
   return r.f.units.map(function(u){
-    let jam = Math.max(1, Math.round(u.amt / (u.rate || 1)));
-    return { nama:u.name, tarif:u.rate, okupansi:u.occ, jam:jam, pendapatan:u.amt };
+    return { nama:u.name, tarif:u.rate, okupansi:u.occ, jam:Math.round(u.hours * 10) / 10, pendapatan:u.amt };
   });
 }
 
+/* Downloads need the latest figures — fetch them first if they are stale */
+async function fresh(){
+  try { await statLoad(true); } catch(e){ /* use what is on screen */ }
+}
+
 /* ================= EXPORT: CSV ================= */
-export function statExportCsv(){
+export async function statExportCsv(){
+  await fresh();
   let r = statReportRows(), f = r.f;
   let led = rptDailyLedger(), stk = rptStockLedger(), units = rptUnitLedger();
   let rows = [];
@@ -169,15 +160,15 @@ export function statExportCsv(){
   blank();
 
   row('LAPORAN PENJUALAN MAKANAN & MINUMAN');
-  row('Kode Barang', 'Nama Barang', 'Harga Beli', 'Harga Jual', 'Stok Awal', 'Barang Masuk', 'Barang Keluar', 'Stok Akhir', 'Total Pembelian', 'Total Penjualan', 'Laba');
+  row('Kode Barang', 'Nama Barang', 'Harga Beli', 'Harga Jual', 'Terjual', 'Stok Saat Ini', 'HPP (Modal Terjual)', 'Total Penjualan', 'Laba');
   stk.items.forEach(function(x){
-    row(x.code, x.nama, x.beli, x.jual, x.awal, x.masuk, x.keluar, x.akhir, x.totalBeli, x.totalJual, x.laba);
+    row(x.code, x.nama, x.beli, x.jual, x.keluar, x.akhir === null ? '' : x.akhir, x.totalBeli, x.totalJual, x.laba);
   });
-  row('JUMLAH', '', '', '', 0, stk.totals.masuk, stk.totals.keluar, stk.totals.akhir, stk.totals.totalBeli, stk.totals.totalJual, stk.totals.laba);
+  row('JUMLAH', '', '', '', stk.totals.keluar, stk.totals.akhir, stk.totals.totalBeli, stk.totals.totalJual, stk.totals.laba);
   blank();
 
   row('PENDAPATAN PER TV / ROOM');
-  row('Unit', 'Tarif / Jam', 'Okupansi', 'Estimasi Jam Terpakai', 'Pendapatan');
+  row('Unit', 'Tarif / Jam', 'Okupansi', 'Jam Terpakai', 'Pendapatan');
   units.forEach(function(u){ row(u.nama, u.tarif, u.okupansi + '%', u.jam, u.pendapatan); });
   blank();
 
@@ -186,7 +177,7 @@ export function statExportCsv(){
   f.operators.forEach(function(o){ row(o.name, o.amt, o.gap); });
   row('TOTAL SELISIH', '', f.disc);
 
-  let settled = (S.refunds || []).filter(function(x){ return x.status === 'approved'; });
+  let settled = rptRefunds(led.month);
   if(settled.length){
     blank();
     row('REFUND DISETUJUI');
@@ -215,18 +206,20 @@ export function statExportCsv(){
 }
 
 /* ================= EXPORT: PDF (print) ================= */
-export function statExportPdf(){
+export async function statExportPdf(){
+  await fresh();
   let r = statReportRows(), f = r.f;
   let led = rptDailyLedger(), stk = rptStockLedger(), units = rptUnitLedger();
   function rp(n){ return 'Rp ' + Math.round(n).toLocaleString('id-ID'); }
   function num(n){ return Math.round(n).toLocaleString('id-ID'); }
+  function pct(a, b){ return b ? Math.round(a / b * 100) + '%' : '0%'; }
   let maxDay = led.rows.reduce(function(a, d){ return Math.max(a, d.pemasukan); }, 1);
-  let best = led.rows.reduce(function(a, d){ return d.saldo > a.saldo ? d : a; }, led.rows[0]);
+  let best = led.rows.reduce(function(a, d){ return d.saldo > a.saldo ? d : a; }, led.rows[0] || { tanggal:'–', saldo:0 });
 
   let dailyRows = led.rows.map(function(d){
     return '<tr>' +
       '<td class="tgl">' + d.day + '</td>' +
-      '<td>' + d.petugas + '</td>' +
+      '<td>' + esc(d.petugas) + '</td>' +
       '<td class="n">' + num(d.sewa) + '</td>' +
       '<td class="n">' + num(d.fnb) + '</td>' +
       '<td class="n b">' + num(d.pemasukan) + '</td>' +
@@ -239,14 +232,12 @@ export function statExportPdf(){
 
   let stockRows = stk.items.map(function(x){
     return '<tr>' +
-      '<td class="tgl">' + x.code + '</td>' +
-      '<td>' + x.nama + (x.low ? ' <span class="chip">stok menipis</span>' : '') + '</td>' +
+      '<td class="tgl">' + esc(x.code) + '</td>' +
+      '<td>' + esc(x.nama) + (x.low ? ' <span class="chip">stok menipis</span>' : '') + '</td>' +
       '<td class="n muted">' + num(x.beli) + '</td>' +
       '<td class="n">' + num(x.jual) + '</td>' +
-      '<td class="n muted">' + x.awal + '</td>' +
-      '<td class="n">' + x.masuk + '</td>' +
       '<td class="n">' + x.keluar + '</td>' +
-      '<td class="n ' + (x.low ? 'neg' : '') + '">' + x.akhir + '</td>' +
+      '<td class="n ' + (x.low ? 'neg' : '') + '">' + (x.akhir === null ? '–' : x.akhir) + '</td>' +
       '<td class="n muted">' + num(x.totalBeli) + '</td>' +
       '<td class="n b">' + num(x.totalJual) + '</td>' +
       '<td class="n pos b">' + num(x.laba) + '</td>' +
@@ -254,24 +245,24 @@ export function statExportPdf(){
   }).join('');
 
   let unitRows = units.map(function(u){
-    return '<tr><td>' + u.nama + '</td><td class="n muted">' + num(u.tarif) + '</td>' +
+    return '<tr><td>' + esc(u.nama) + '</td><td class="n muted">' + num(u.tarif) + '</td>' +
       '<td class="n">' + u.okupansi + '%</td><td class="n muted">' + u.jam + ' jam</td>' +
       '<td class="n b">' + rp(u.pendapatan) + '</td>' +
       '<td class="bar"><span style="width:' + Math.round(u.pendapatan / (units[0] ? units[0].pendapatan : 1) * 100) + '%"></span></td></tr>';
   }).join('');
 
   let opRows = f.operators.map(function(o){
-    return '<tr><td>' + o.name + '</td><td class="n b">' + rp(o.amt) + '</td>' +
+    return '<tr><td>' + esc(o.name) + '</td><td class="n b">' + rp(o.amt) + '</td>' +
       '<td class="n ' + (o.gap === 0 ? 'pos' : 'neg') + '">' + (o.gap === 0 ? 'Rp 0' : '(' + num(Math.abs(o.gap)) + ')') + '</td></tr>';
   }).join('');
 
-  let settled = (S.refunds || []).filter(function(x){ return x.status === 'approved'; });
+  let settled = rptRefunds(led.month);
   let refundBlock = settled.length
     ? '<h2>Refund disetujui</h2><table class="tight"><thead><tr><th>Tanggal</th><th>Unit</th><th>Pelanggan</th>' +
       '<th class="n">Jumlah</th><th>Metode</th><th>Alasan</th><th>Diajukan</th></tr></thead><tbody>' +
       settled.map(function(x){
-        return '<tr><td>' + x.date + '</td><td>' + x.room + '</td><td>' + x.cust + '</td>' +
-          '<td class="n neg">(' + num(x.amount) + ')</td><td>' + x.method + '</td><td>' + x.reason + '</td><td class="muted">' + x.by + '</td></tr>';
+        return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.room) + '</td><td>' + esc(x.cust) + '</td>' +
+          '<td class="n neg">(' + num(x.amount) + ')</td><td>' + esc(x.method) + '</td><td>' + esc(x.reason) + '</td><td class="muted">' + esc(x.by) + '</td></tr>';
       }).join('') + '</tbody></table>'
     : '';
 
@@ -321,7 +312,7 @@ export function statExportPdf(){
     '<div class="kpis">' +
       '<div class="kpi"><div class="l">Pendapatan bersih</div><div class="v">' + rp(f.total) + '</div>' +
       '<div class="s">' + (f.deltaPct === null ? led.monthId : (f.deltaPct >= 0 ? '+' : '') + f.deltaPct + '% ' + f.deltaNote) + '</div></div>' +
-      '<div class="kpi"><div class="l">Sewa PS</div><div class="v">' + rp(led.totals.sewa) + '</div><div class="s">85% dari pemasukan</div></div>' +
+      '<div class="kpi"><div class="l">Sewa PS</div><div class="v">' + rp(led.totals.sewa) + '</div><div class="s">' + pct(led.totals.sewa, led.totals.masuk) + ' dari pemasukan</div></div>' +
       '<div class="kpi"><div class="l">Makanan &amp; minuman</div><div class="v">' + rp(led.totals.fnb) + '</div>' +
       '<div class="s">laba ' + rp(stk.totals.laba) + '</div></div>' +
       '<div class="kpi"><div class="l">Pengeluaran</div><div class="v ' + (f.refunds ? 'neg' : '') + '">' + (f.refunds ? '(' + num(f.refunds) + ')' : 'Rp 0') + '</div>' +
@@ -331,9 +322,9 @@ export function statExportPdf(){
 
     '<div class="two">' +
       '<div><h2>Ringkasan kas</h2><table><tbody>' +
-        '<tr><td>Tunai</td><td class="n b">' + rp(r.cash) + '</td><td class="n muted">46%</td></tr>' +
-        '<tr><td>QRIS</td><td class="n b">' + rp(r.qris) + '</td><td class="n muted">54%</td></tr>' +
-        '<tr><td>Selisih kas</td><td class="n neg b">(' + num(Math.abs(f.disc)) + ')</td><td class="n muted">seluruh bulan</td></tr>' +
+        '<tr><td>Tunai</td><td class="n b">' + rp(r.cash) + '</td><td class="n muted">' + pct(r.cash, r.cash + r.qris) + '</td></tr>' +
+        '<tr><td>QRIS</td><td class="n b">' + rp(r.qris) + '</td><td class="n muted">' + pct(r.qris, r.cash + r.qris) + '</td></tr>' +
+        '<tr><td>Selisih kas</td><td class="n ' + (f.disc ? 'neg ' : '') + 'b">' + (f.disc ? '(' + num(Math.abs(f.disc)) + ')' : 'Rp 0') + '</td><td class="n muted">seluruh bulan</td></tr>' +
       '</tbody></table></div>' +
       '<div><h2>Kas per operator</h2><table><thead><tr><th>Operator</th><th class="n">Pendapatan</th><th class="n">Selisih kas</th></tr></thead>' +
       '<tbody>' + opRows + '</tbody></table></div>' +
@@ -357,18 +348,18 @@ export function statExportPdf(){
     '<h2>Laporan penjualan makanan &amp; minuman</h2>' +
     '<table><thead><tr>' +
       '<th>Kode</th><th>Nama Barang</th><th class="n">Harga Beli</th><th class="n">Harga Jual</th>' +
-      '<th class="n">Stok Awal</th><th class="n">Masuk</th><th class="n">Keluar</th><th class="n">Stok Akhir</th>' +
-      '<th class="n">Total Pembelian</th><th class="n">Total Penjualan</th><th class="n">Laba</th>' +
+      '<th class="n">Terjual</th><th class="n">Stok Saat Ini</th>' +
+      '<th class="n">HPP</th><th class="n">Total Penjualan</th><th class="n">Laba</th>' +
     '</tr></thead><tbody>' + stockRows + '</tbody>' +
     '<tfoot><tr><td colspan="4">JUMLAH</td>' +
-      '<td class="n">0</td><td class="n">' + stk.totals.masuk + '</td><td class="n">' + stk.totals.keluar + '</td><td class="n">' + stk.totals.akhir + '</td>' +
+      '<td class="n">' + stk.totals.keluar + '</td><td class="n">' + stk.totals.akhir + '</td>' +
       '<td class="n">' + num(stk.totals.totalBeli) + '</td><td class="n">' + num(stk.totals.totalJual) + '</td>' +
       '<td class="n pos">' + num(stk.totals.laba) + '</td></tr></tfoot></table>' +
-    '<div class="note">Laba = Barang Keluar × (Harga Jual − Harga Beli). Total Pembelian dihitung dari Barang Masuk, Total Penjualan dari Barang Keluar. ' +
+    '<div class="note">Terjual dan Total Penjualan diambil dari struk bulan ini. HPP = Terjual × Harga Beli saat ini. Laba = Total Penjualan − HPP. Stok Saat Ini = stok di sistem ketika laporan dicetak. ' +
     'Margin rata-rata <b>' + (stk.totals.totalJual ? Math.round(stk.totals.laba / stk.totals.totalJual * 100) : 0) + '%</b>.</div>' +
 
     '<h2>Pendapatan per TV / Room</h2>' +
-    '<table><thead><tr><th>Unit</th><th class="n">Tarif / Jam</th><th class="n">Okupansi</th><th class="n">Estimasi Jam</th><th class="n">Pendapatan</th><th></th></tr></thead>' +
+    '<table><thead><tr><th>Unit</th><th class="n">Tarif / Jam</th><th class="n">Okupansi</th><th class="n">Jam Terpakai</th><th class="n">Pendapatan</th><th></th></tr></thead>' +
     '<tbody>' + unitRows + '</tbody></table>' +
 
     refundBlock +

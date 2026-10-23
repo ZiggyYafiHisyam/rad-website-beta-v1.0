@@ -87,12 +87,12 @@ test('customer booking: validation, slot blocking, start from booking', async ()
   const free = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].filter((i) => pub.state.slotsTaken['billing-tv3'].indexOf(i) === -1);
   const idx = free[free.length - 1];
   if (idx === undefined) return; // shop hours are over — nothing bookable today
-  const ok = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust', wa: '0811', method: 'Cash di Lokasi' });
+  const ok = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust', wa: '0811-0000-1111', method: 'Cash di Lokasi' });
   assert.equal(ok.status, 200);
   assert.match(ok.json.data.code, /^CASH03-\d{8}-\d{3}$/);
   assert.equal(ok.json.data.total, 50000);
   assert.ok(ok.json.state.slotsTaken['billing-tv3'].includes(idx));
-  const dup = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust2', wa: '0812', method: 'QRIS' });
+  const dup = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust2', wa: '0812-0000-2222', method: 'QRIS' });
   assert.equal(dup.status, 409);
 
   const op = (await login('operator', 'Mutya', 'rad1234')).token;
@@ -136,13 +136,14 @@ test('shift closing computes expected figures server-side', async () => {
 test('owner editors keep ids, validate, and rates create a notice', async () => {
   const owner = (await login('owner', 'owner', 'owner1234')).token;
   const st = (await call('GET', '/state', undefined, owner)).json.state;
-  const rows = st.LIVE_ROOMS.map((r) => ({ id: r.id, rate: r.rate, weekend: r.weekend }));
+  assert.equal(st.LIVE_ROOMS[0].weekend, undefined);
+  const rows = st.LIVE_ROOMS.map((r) => ({ id: r.id, rate: r.rate }));
   rows[0].rate = 60000;
   const rr = await call('PUT', '/owner/rates', { rows }, owner);
   assert.equal(rr.json.data.length, 1);
   assert.equal(rr.json.state.LIVE_ROOMS[0].rate, 60000);
   assert.match(rr.json.state.ownerNotices[0].title, /Price update/);
-  assert.equal((await call('PUT', '/owner/rates', { rows: [{ id: 'billing-tv1', rate: 0, weekend: 1 }] }, owner)).status, 400);
+  assert.equal((await call('PUT', '/owner/rates', { rows: [{ id: 'billing-tv1', rate: 0 }] }, owner)).status, 400);
 
   const snacks = st.snackStock.map((s) => ({ ...s }));
   snacks.pop();

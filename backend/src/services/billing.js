@@ -6,7 +6,8 @@ import {
   audit, liveTxn, sessionLog, memberAward, roomOrThrow, addonFits, addonFree, addonRelease
 } from './core.js';
 import {
-  HttpError, bad, conflict, notFound, str, int, oneOf, arr, fmtClock, fmtDate, rupiah
+  HttpError, bad, conflict, notFound, str, int, oneOf, arr, fmtClock, fmtDate, rupiah, priceFor, todayStr,
+  parseDateStr, zonedTs
 } from '../util.js';
 
 const METHODS = ['Cash', 'QRIS'];
@@ -56,7 +57,7 @@ export function startSession(db, op, body) {
       db.prepare(`INSERT INTO sessions (box_id,mode,customer,total_sec,rate,started_at,operator)
         VALUES (?,?,?,?,?,?,?)`).run(room.id, 'fixed', customer, hours * 3600, room.rate, now, op);
       sessionLog(db, room.id, 'Session started at the counter · ' + hours + ' jam');
-      liveTxn(db, { room: room.name, cust: customer, detail: hours + ' jam · billing started', amt: room.rate * hours, method: 'Running', by: op });
+      liveTxn(db, { room: room.name, cust: customer, detail: hours + ' jam · billing started', amt: priceFor(room.rate, hours), method: 'Running', by: op });
     }
   })();
 }
@@ -64,7 +65,8 @@ export function startSession(db, op, body) {
 export function startFromBooking(db, op, bookingId) {
   return db.transaction(() => {
     const b = db.prepare("SELECT * FROM bookings WHERE id=? AND status='pending'").get(int(bookingId, 'bookingId'));
-    if (!b) throw notFound('Booking not found (maybe it was already started)');
+    if (!b) throw notFound('Booking not found (maybe it was already started or released as a no-show)');
+    if (b.date !== todayStr()) throw conflict('This booking is for ' + b.date + ' — it can only be started on that day.');
     const room = roomOrThrow(db, b.box_id);
     assertBillable(db, room);
     const now = Date.now();
@@ -84,7 +86,7 @@ export function startFromBooking(db, op, bookingId) {
     });
 
     db.prepare("UPDATE bookings SET status='started' WHERE id=?").run(b.id);
-    liveTxn(db, { room: b.room, cust: b.cust, detail: b.hours + ' jam · booking confirmed in progress', amt: room.rate * b.hours, method: 'Running', by: op });
+    liveTxn(db, { room: b.room, cust: b.cust, detail: b.hours + ' jam · booking confirmed in progress', amt: priceFor(room.rate, b.hours), method: 'Running', by: op });
   })();
 }
 
@@ -187,7 +189,7 @@ export function checkout(db, op, boxId, body) {
       hours = Math.round(s.total_sec / 3600 * 2) / 2;
       note = 'selesai · ' + hours + ' jam penuh';
     }
-    const roomAmt = Math.round(hours * s.rate);
+    const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
     const charges = chargesOf(db, boxId);
     const total = roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0);
 
@@ -252,7 +254,11 @@ export function editBooking(db, op, id, body) {
     if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) throw bad('Time must look like 17:00');
     const method = oneOf(body.method, 'Payment method', METHODS);
     const note = str(body.methodNote, 'Note', { required: false, max: 200 });
-    db.prepare('UPDATE bookings SET cust=?, time=?, method=? WHERE id=?').run(name, time, method, b.id);
+    /* a new start time moves the no-show deadline with it */
+    const [hh, mm] = time.split(':').map(Number);
+    const d = parseDateStr(b.date);
+    const slot = d ? zonedTs(d.y, d.m, d.d, hh, mm) : b.slot_ts;
+    db.prepare('UPDATE bookings SET cust=?, time=?, method=?, slot_ts=? WHERE id=?').run(name, time, method, slot, b.id);
     let msg = b.room + ' — updated (' + name + ', ' + time + ', ' + method + ')';
     if (method !== b.method) msg += ' — method changed: ' + (note || 'no note provided');
     audit(db, op, msg, { cust: name, phone: b.phone || '—' });

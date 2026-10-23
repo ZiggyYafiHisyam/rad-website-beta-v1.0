@@ -1,0 +1,11 @@
+# Railway builds backend/Dockerfile with the repo root as context
+.git
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/data
+**/*.sqlite*
+frontend
+docs
+api

@@ -1,36 +1,27 @@
 {
-  "installCommand": "cd frontend && npm install",
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "cd frontend && npm ci",
   "buildCommand": "cd frontend && npm run build",
   "outputDirectory": "frontend/dist",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- frontend vercel.json",
   "rewrites": [
-    { "source": "/", "destination": "/index.html" },
-    { "source": "/tv", "destination": "/index.html" },
-    { "source": "/tv/:id", "destination": "/index.html" },
-    { "source": "/payment/cash", "destination": "/index.html" },
-    { "source": "/payment/cash/:id", "destination": "/index.html" },
-    { "source": "/payment/qris", "destination": "/index.html" },
-    { "source": "/payment/qris/:id", "destination": "/index.html" },
-    { "source": "/member", "destination": "/index.html" },
-    { "source": "/feedback", "destination": "/index.html" },
-    { "source": "/admin/login", "destination": "/index.html" },
-    { "source": "/admin/home", "destination": "/index.html" },
-    { "source": "/admin/inventory", "destination": "/index.html" },
-    { "source": "/admin/closing", "destination": "/index.html" },
-    { "source": "/owner/login", "destination": "/index.html" },
-    { "source": "/owner/live", "destination": "/index.html" },
-    { "source": "/owner/stats", "destination": "/index.html" },
-    { "source": "/owner/reports", "destination": "/index.html" },
-    { "source": "/owner/history", "destination": "/index.html" },
-    { "source": "/owner/people", "destination": "/index.html" },
-    { "source": "/owner/stock", "destination": "/index.html" },
-    { "source": "/owner/desktop", "destination": "/index.html" },
-    { "source": "/:path*", "destination": "/api/router?path=:path*" }
+    { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [
     {
       "source": "/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
       ]
     }
   ]

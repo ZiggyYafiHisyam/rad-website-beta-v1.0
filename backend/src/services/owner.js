@@ -177,11 +177,9 @@ export function saveRates(db, rows) {
     arr(rows, 'rates').forEach((d) => {
       const room = db.prepare('SELECT * FROM rooms WHERE id=?').get(String(d.id));
       if (!room) throw notFound('Unknown room ' + d.id);
-      const wd = int(d.rate, 'Weekday rate for ' + room.name, { min: 1 });
-      const we = int(d.weekend, 'Weekend rate for ' + room.name, { min: 1 });
-      if (room.rate !== wd) changes.push(room.name + ': ' + rupiah(room.rate) + ' → ' + rupiah(wd) + ' / jam');
-      if (room.weekend !== we) changes.push(room.name + ' weekend: ' + rupiah(room.weekend) + ' → ' + rupiah(we) + ' / jam');
-      db.prepare('UPDATE rooms SET rate=?, weekend=? WHERE id=?').run(wd, we, room.id);
+      const rate = int(d.rate, 'Rate for ' + room.name, { min: 1000, max: 10000000 });
+      if (room.rate !== rate) changes.push(room.name + ': ' + rupiah(room.rate) + ' → ' + rupiah(rate) + ' / jam');
+      db.prepare('UPDATE rooms SET rate=? WHERE id=?').run(rate, room.id);
     });
     if (changes.length) {
       notice(db, 'Price update — ' + (changes.length === 1 ? changes[0].split(':')[0] : changes.length + ' units'),

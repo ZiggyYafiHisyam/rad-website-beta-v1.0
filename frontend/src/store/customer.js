@@ -1,16 +1,39 @@
 import { S, notify, goTo, ROOM_META } from './state';
 import { liveRoomById, addonFree } from './inventory';
 import { api, once } from './api';
+import { priceFor } from './format';
+
+/* Cloudflare Turnstile site key (public). Empty = no captcha widget (dev). */
+export const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY || '';
+let resetCaptchaFn = null;
+export function setCaptchaReset(fn) { resetCaptchaFn = fn; }
+function captchaReset() { if (resetCaptchaFn) resetCaptchaFn(); }
+export function setCaptchaToken(t) { S.custCaptcha = t || ''; notify(); }
 
 /* The fourteen hourly slots on the TV detail page. Which ones are taken comes
-   from the server (S.slotsTaken[room]) — other customers, running sessions and hours already gone. */
+   from the server per play date (S.slotsByDate[date][room]) — other bookings,
+   and for today also running sessions and hours already gone. */
 export const TV_SLOTS = [
   '10.00', '11.00', '12.00', '13.00', '14.00', '15.00', '16.00',
   '17.00', '18.00', '19.00', '20.00', '21.00', '22.00', '23.00'
 ].map((label, idx) => ({ idx: idx, label: label }));
 
+/* The play date the customer picked; falls back to today when it is no longer bookable */
+export function custActiveDate() {
+  const ok = S.bookingDates.some((d) => d.date === S.custDate);
+  return ok ? S.custDate : (S.bookingDates[0] ? S.bookingDates[0].date : S.today);
+}
+
+export function custPickDate(date) {
+  if (date === custActiveDate()) return;
+  S.custDate = date;
+  S.tvRangeStart = S.tvRangeEnd = null;   // slots differ per day
+  notify();
+}
+
 export function tvIsAvailable(idx) {
-  const taken = S.slotsTaken[S.custRoomId] || [];
+  const day = S.slotsByDate[custActiveDate()];
+  const taken = (day ? day[S.custRoomId] : S.slotsTaken[S.custRoomId]) || [];
   return taken.indexOf(idx) === -1;
 }
 
@@ -53,10 +76,9 @@ export function custRateFor(id) {
   return r ? r.rate : 50000;
 }
 
-/* Rp 5.000 off each extra hour, capped at 2 extra hours */
+/* Same rule the server bills with (format.js priceFor) */
 export function tvCalcPrice(hours) {
-  if (hours <= 0) return 0;
-  return custRateFor() * hours - Math.min(hours - 1, 2) * 5000;
+  return priceFor(custRateFor(), hours);
 }
 
 export function tvAddonTotal() {
@@ -159,17 +181,27 @@ export async function bookAndPay() {
   if (S.tvRangeStart === null) { alert('Pilih jam main dulu.'); return; }
   if (!S.tvPaymentMethod) { alert('Pilih cara bayar dulu.'); return; }
   if (!S.custMember && (!S.custForm.name.trim() || !S.custForm.wa.trim())) { alert('Isi nama dan nomor WhatsApp dulu.'); return; }
+  if (TURNSTILE_SITE_KEY && !S.custCaptcha) { alert('Selesaikan verifikasi "Saya bukan robot" dulu.'); return; }
   const addons = [];
   S.addOns.forEach((a, i) => { if (S.tvAddonQty[i]) addons.push({ id: a.id, qty: S.tvAddonQty[i] }); });
   await once('book', async () => {
     let b;
     try {
       b = await api('POST', '/public/bookings', {
-        boxId: S.custRoomId, startIdx: S.tvRangeStart, endIdx: S.tvRangeEnd,
+        boxId: S.custRoomId, date: custActiveDate(), startIdx: S.tvRangeStart, endIdx: S.tvRangeEnd,
+        captchaToken: S.custCaptcha || undefined,
         name: S.custForm.name, wa: S.custForm.wa, note: S.custForm.note,
         method: S.tvPaymentMethod, addons, memberPhone: S.custMember ? S.custMember.phone : undefined
       });
-    } catch (e) { alert(e.message); return; }
+    } catch (e) {
+      /* a Turnstile token is single-use: get a fresh one for the next try */
+      S.custCaptcha = '';
+      captchaReset();
+      alert(e.message);
+      return;
+    }
+    S.custCaptcha = '';
+    captchaReset();
     S.booking = b;
     S.receipt.addons = b.addons;
     S.receipt.member = b.member;

@@ -5,8 +5,12 @@
      operator – + billing, stock, members, today's receipts, refunds, notices
      owner    – + full history, audit log, live feed, feedback, shifts */
 import { getSetting } from '../db.js';
-import { atLabel, fmtClock, fmtDate, fmtDay, lastDates, parts, todayStr } from '../util.js';
+import {
+  atLabel, fmtClock, fmtDate, fmtDay, lastDates, parts, todayStr, bookingDates, shortIdLabel,
+  OPEN_HOUR, SLOT_COUNT, BOOKING_DAYS_AHEAD, NO_SHOW_GRACE_MIN, TZ
+} from '../util.js';
 import { addonFree } from './core.js';
+import { releaseNoShows } from './noshow.js';
 
 const HISTORY_DAYS = 45;
 
@@ -33,7 +37,7 @@ export function sessionElapsed(s, now = Date.now()) {
 }
 
 /* ---------- row -> frontend shape ---------- */
-const room = (r) => ({ id: r.id, name: r.name, rate: r.rate, weekend: r.weekend, type: r.type, console: r.console, amen: r.amenities });
+const room = (r) => ({ id: r.id, name: r.name, rate: r.rate, type: r.type, console: r.console, amen: r.amenities });
 
 const addon = (a) => ({
   id: a.id, name: a.name, price: a.price, scope: a.scope, units: a.units, booked: a.booked,
@@ -73,37 +77,71 @@ const auditRow = (a) => ({
 
 const booking = (b) => ({
   id: 'bk' + b.id, dbId: b.id, code: b.code, boxId: b.box_id, room: b.room, cust: b.cust,
+  date: b.date, dateLabel: shortIdLabel(b.date),
   time: b.time, hours: b.hours, method: b.method, ...(b.member_phone ? { memberPhone: b.member_phone } : {}),
-  addons: JSON.parse(b.addons), note: b.note || ''
+  addons: JSON.parse(b.addons), note: b.note || '', total: b.total, phone: b.phone || '',
+  releaseAt: b.slot_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000) : ''
 });
 
-/* ---------- which one-hour slots (10.00 … 23.00) are taken today ---------- */
-export function takenSlots(db) {
+/* ---------- which one-hour slots (10.00 … 23.00) are taken on a date ----------
+   Today also blocks hours already gone and units with a running session. */
+export function takenSlots(db, date = todayStr()) {
   const out = {};
   const rooms = db.prepare('SELECT id FROM rooms').all();
   rooms.forEach((r) => { out[r.id] = new Set(); });
-  const hourNow = +fmtClock(Date.now()).slice(0, 2);
+  const lastHour = OPEN_HOUR + SLOT_COUNT - 1;
   const mark = (id, fromHour, toHourExclusive) => {
-    for (let h = fromHour; h < toHourExclusive; h++) if (h >= 10 && h <= 23 && out[id]) out[id].add(h - 10);
+    for (let h = fromHour; h < toHourExclusive; h++) if (h >= OPEN_HOUR && h <= lastHour && out[id]) out[id].add(h - OPEN_HOUR);
   };
-  rooms.forEach((r) => mark(r.id, 10, hourNow)); // hours already gone
-  db.prepare("SELECT box_id,time,hours FROM bookings WHERE date=? AND status='pending'").all(todayStr())
-    .forEach((b) => { const h = +b.time.slice(0, 2); mark(b.box_id, h, h + b.hours); });
-  db.prepare('SELECT * FROM sessions').all().forEach((s) => {
-    const startH = parts(s.started_at).h;
-    const endTs = s.mode === 'fixed' ? s.started_at + s.total_sec * 1000 : Date.now();
-    const q = parts(endTs);
-    const endH = q.h + (q.min > 0 ? 1 : 0);
-    mark(s.box_id, startH, Math.max(endH, startH + 1));
-  });
+  const isToday = date === todayStr();
+  if (isToday) {
+    const hourNow = +fmtClock(Date.now()).slice(0, 2);
+    rooms.forEach((r) => mark(r.id, OPEN_HOUR, hourNow)); // hours already gone
+  }
+  db.prepare("SELECT box_id,time,hours FROM bookings WHERE date=? AND status='pending'").all(date)
+    .forEach((b) => { const h = +b.time.split(':')[0]; mark(b.box_id, h, h + b.hours); });
+  if (isToday) {
+    db.prepare('SELECT * FROM sessions').all().forEach((s) => {
+      const startH = parts(s.started_at).h;
+      const endTs = s.mode === 'fixed' ? s.started_at + s.total_sec * 1000 : Date.now();
+      const q = parts(endTs);
+      const endH = q.h + (q.min > 0 ? 1 : 0);
+      mark(s.box_id, startH, Math.max(endH, startH + 1));
+    });
+  }
   const res = {};
   Object.keys(out).forEach((k) => { res[k] = [...out[k]].sort((a, b) => a - b); });
   return res;
 }
 
+/* ---------- what the customer home shows per unit, right now ----------
+   maintenance · inuse (session running) · booked (a booking holds this hour)
+   · available; `next` is the next booked start time today, if any. */
+function roomStatus(db) {
+  const now = Date.now();
+  const hourNow = +fmtClock(now).slice(0, 2);
+  const running = new Set(db.prepare('SELECT box_id FROM sessions').all().map((r) => r.box_id));
+  const today = db.prepare("SELECT box_id,time,hours FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts").all(todayStr());
+  const out = {};
+  db.prepare('SELECT id,maintenance FROM rooms').all().forEach((r) => {
+    const mine = today.filter((b) => b.box_id === r.id);
+    const holding = mine.some((b) => { const h = +b.time.split(':')[0]; return hourNow >= h && hourNow < h + b.hours; });
+    const later = mine.find((b) => +b.time.split(':')[0] > hourNow);
+    out[r.id] = {
+      status: r.maintenance ? 'maintenance' : (running.has(r.id) ? 'inuse' : (holding ? 'booked' : 'available')),
+      next: later ? later.time.split(':')[0] + '.00' : ''
+    };
+  });
+  return out;
+}
+
 /* ---------- public ---------- */
 export function publicState(db) {
+  releaseNoShows(db);
   const maintenance = {};
+  const dates = bookingDates();
+  const slotsByDate = {};
+  dates.forEach((d) => { slotsByDate[d] = takenSlots(db, d); });
   db.prepare('SELECT id,maintenance FROM rooms').all().forEach((r) => { maintenance[r.id] = !!r.maintenance; });
   return {
     today: todayStr(),
@@ -114,7 +152,11 @@ export function publicState(db) {
     addOns: db.prepare('SELECT * FROM addons ORDER BY sort,id').all().map(addon),
     rewardCatalog: db.prepare('SELECT name,cost FROM rewards ORDER BY cost,id').all(),
     roomMaintenance: maintenance,
-    slotsTaken: takenSlots(db),
+    roomStatus: roomStatus(db),
+    slotsTaken: slotsByDate[dates[0]],
+    slotsByDate,
+    bookingDates: dates.map((d, i) => ({ date: d, label: i === 0 ? 'Hari ini' : (i === 1 ? 'Besok' : shortIdLabel(d)) })),
+    bookingRules: { daysAhead: BOOKING_DAYS_AHEAD, graceMin: NO_SHOW_GRACE_MIN, openHour: OPEN_HOUR, slotCount: SLOT_COUNT, tz: TZ },
     operatorNames: db.prepare("SELECT name FROM users WHERE role='operator' ORDER BY id").all().map((u) => u.name)
   };
 }
@@ -148,7 +190,10 @@ function staffState(db, user) {
       .map((s) => ({ id: s.id, name: s.name, qty: s.qty, cost: s.cost, price: s.price, low: s.low, code: s.code })),
     billingState: sessions,
     sessionCharges: charges,
-    todayBookings: db.prepare("SELECT * FROM bookings WHERE date=? AND status='pending' ORDER BY time,id").all(today).map(booking),
+    todayBookings: db.prepare("SELECT * FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts,id").all(today).map(booking),
+    /* booked for a later day: visible so the counter can plan, startable only on the day */
+    upcomingBookings: db.prepare("SELECT * FROM bookings WHERE status='pending' AND date<>? AND slot_ts>? ORDER BY slot_ts,id LIMIT 200")
+      .all(today, Date.now()).map(booking),
     ownerMembers: members,
     memberRequests: db.prepare('SELECT * FROM member_requests ORDER BY id').all()
       .map((r) => ({ id: r.id, name: r.name, phone: r.phone, by: r.by, at: atLabel(r.ts, ' ') })),

@@ -2,7 +2,7 @@
    toggled with display:none / flex; here each renders while its entry in
    S.ui is set, so any page (and any store action) can open it. */
 import {
-  useStore, notify, rupiah, STAT_MONTHS, ADDON_SCOPES, MEMBER_POINT_CAP,
+  useStore, notify, rupiah, priceFor, statMonthByIdx, ADDON_SCOPES, MEMBER_POINT_CAP,
   orderClose, coStep, orderToPayment, ownerTodoClose, ownerTodoDone, pinnedFeedbacks,
   cpayCancel, cpaySelect, cpayConfirm,
   billingCloseModal, billingSetMode, billingStep, billingConfirmStart, billingConfirmStop,
@@ -350,7 +350,7 @@ function AuditModal() {
 function StatDateModal() {
   const S = useStore();
   if (!S.ui.statDate) return null;
-  const m = STAT_MONTHS[S.statMonthIdx];
+  const m = statMonthByIdx(S.statMonthIdx);
   const days = [];
   for (let d = 1; d <= m.days; d++) days.push(d);
   return (
@@ -485,20 +485,23 @@ function RateModal() {
           <div className="h-title" style={{ fontSize: "15px" }}>Edit TV & Room rates</div>
           <span style={closeX} onClick={ownerCloseRateEditor}>×</span>
         </div>
-        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>Rates are per hour. A running session keeps the rate it started on — the new rate applies to the next booking.</div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>One rate per hour, every day. Longer play gets Rp 5.000 off each extra hour (max 2). A running session keeps the rate it started on — the new rate applies to the next booking.</div>
         <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "8px", paddingBottom: "7px", borderBottom: "1px solid var(--border)", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
           <span>TV / Room</span>
-          <span>Weekday</span>
-          <span>Weekend</span>
+          <span>Per jam</span>
+          <span style={{ textAlign: "right" }}>2 jam · 3 jam</span>
         </div>
         <div id="rate-editor-rows">
-          {ed.rows.map((r, i) => (
-            <div key={r.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "8px", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
-              <span style={{ fontSize: "12.5px" }}>{r.name}</span>
-              <input type="text" value={r.rate} onChange={(e) => { r.rate = e.target.value; notify(); }} />
-              <input type="text" value={r.weekend} onChange={(e) => { r.weekend = e.target.value; notify(); }} />
-            </div>
-          ))}
+          {ed.rows.map((r, i) => {
+            const rate = parseInt(String(r.rate).replace(/[^0-9]/g, ''), 10) || 0;
+            return (
+              <div key={r.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "8px", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+                <span style={{ fontSize: "12.5px" }}>{r.name}</span>
+                <input type="text" inputMode="numeric" value={r.rate} onChange={(e) => { r.rate = e.target.value; notify(); }} />
+                <span style={{ textAlign: "right", fontSize: "11px", color: "var(--text-dim)" }}>{rate ? Math.round(priceFor(rate, 2) / 1000) + 'k · ' + Math.round(priceFor(rate, 3) / 1000) + 'k' : '—'}</span>
+              </div>
+            );
+          })}
         </div>
         <div id="rate-editor-warn" style={{ display: ed.warn ? "block" : "none", fontSize: "10.5px", color: "var(--amber)", marginTop: "10px" }}>{ed.warn}</div>
         <div className="btn primary" style={{ marginTop: "12px" }} onClick={ownerSaveRates}>Save rates</div>

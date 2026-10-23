@@ -4,6 +4,29 @@
 export const TZ = process.env.SHOP_TZ || 'Asia/Jakarta';
 export const MEMBER_POINT_CAP = 300;
 
+/* ---------- opening hours & booking rules ---------- */
+export const OPEN_HOUR = 10;        // first bookable slot 10.00
+export const SLOT_COUNT = 14;       // ... last slot 23.00
+/* Customers can book today and up to this many days ahead */
+export const BOOKING_DAYS_AHEAD = Math.max(0, Math.min(30, parseInt(process.env.BOOKING_DAYS_AHEAD || '7', 10) || 0));
+/* A pending booking is released when nobody has started it this long after its slot began */
+export const NO_SHOW_GRACE_MIN = Math.max(1, parseInt(process.env.NO_SHOW_GRACE_MIN || '15', 10) || 15);
+/* Max bookings one WhatsApp number may hold at once (pending, not yet started) */
+export const MAX_PENDING_PER_PHONE = Math.max(1, parseInt(process.env.MAX_PENDING_PER_PHONE || '2', 10) || 2);
+
+/* ---------- pricing ----------
+   One rule everywhere (booking quote, counter checkout, operator preview):
+   the hourly rate, minus Rp 5.000 for each hour after the first, capped at
+   two discounted hours. 1 jam 50k · 2 jam 95k · 3 jam 140k · 4 jam 190k.
+   Part hours are pro-rated (1,5 jam = 72.500). The frontend copy of this
+   function lives in frontend/src/store/format.js — keep them identical. */
+export const HOUR_DISCOUNT = 5000;
+export const MAX_DISCOUNTED_HOURS = 2;
+export function priceFor(rate, hours) {
+  if (!(hours > 0)) return 0;
+  return Math.round(rate * hours - Math.min(Math.max(hours - 1, 0), MAX_DISCOUNTED_HOURS) * HOUR_DISCOUNT);
+}
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -51,6 +74,51 @@ export function fmtCompact(ts) {
   return p2(q.d) + p2(q.m) + q.y;
 }
 export const todayStr = () => fmtDate(Date.now());
+
+/* Epoch ms for a wall-clock time in the shop's timezone */
+export function zonedTs(y, m, d, h = 0, min = 0) {
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  const q = parts(guess);
+  const offset = Date.UTC(q.y, q.m - 1, q.d, q.h, q.min) - guess;
+  return guess - offset;
+}
+
+/* '16 Sep 2026' -> { y, m, d } (null if it is not one of ours) */
+export function parseDateStr(s) {
+  const mm = /^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})$/.exec(String(s || '').trim());
+  if (!mm) return null;
+  const m = MONTHS.indexOf(mm[2]) + 1;
+  if (!m) return null;
+  return { y: +mm[3], m, d: +mm[1] };
+}
+
+/* Start of a booking slot: '16 Sep 2026' + hour 19 -> epoch ms */
+export function slotTs(dateStr, hour) {
+  const p = parseDateStr(dateStr);
+  if (!p) return null;
+  return zonedTs(p.y, p.m, p.d, hour, 0);
+}
+
+/* The dates a customer may book, today first: ['24 Oct 2026', '25 Oct 2026', ...] */
+export function bookingDates() {
+  const now = parts(Date.now());
+  const out = [];
+  for (let i = 0; i <= BOOKING_DAYS_AHEAD; i++) {
+    /* noon avoids any edge of the day when stepping forward */
+    out.push(fmtDate(zonedTs(now.y, now.m, now.d, 12) + i * 86400000));
+  }
+  return out;
+}
+
+/* 'Sab, 25 Okt' — short Indonesian label for date pickers */
+const HARI = { Sun: 'Min', Mon: 'Sen', Tue: 'Sel', Wed: 'Rab', Thu: 'Kam', Fri: 'Jum', Sat: 'Sab' };
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+export function shortIdLabel(dateStr) {
+  const p = parseDateStr(dateStr);
+  if (!p) return dateStr;
+  const q = parts(zonedTs(p.y, p.m, p.d, 12));
+  return (HARI[q.weekday] || q.weekday) + ', ' + p.d + ' ' + BULAN[p.m - 1];
+}
 
 /* 'Today · 19:55' or '15 Sep · 21:10', decided when the row is read so a
    stored timestamp never says "Today" about yesterday. */

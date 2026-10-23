@@ -2,28 +2,16 @@
    result (a receipt, a booking code…) and `state` is the caller's fresh
    snapshot, so the frontend never has to make a second request to redraw. */
 import { Router } from 'express';
-import { verifyPassword, signToken, requireRole, loginThrottle, clearThrottle } from '../auth.js';
+import { verifyPassword, signToken, requireRole } from '../auth.js';
+import { rateLimit, clearRate, turnstile, turnstileEnabled } from '../guard.js';
 import { stateFor } from '../services/snapshot.js';
 import * as billing from '../services/billing.js';
 import * as booking from '../services/booking.js';
 import * as refunds from '../services/refunds.js';
 import * as closing from '../services/closing.js';
 import * as owner from '../services/owner.js';
-import { summary, receiptsCsv } from '../services/reports.js';
+import { summary, receiptsCsv, stats } from '../services/reports.js';
 import { HttpError, oneOf, str } from '../util.js';
-
-/* tiny in-memory limiter for the unauthenticated write endpoints */
-function limit(max, windowMs) {
-  const hits = new Map();
-  return (req, res, next) => {
-    const now = Date.now();
-    const rec = (hits.get(req.ip) || []).filter((t) => now - t < windowMs);
-    if (rec.length >= max) return next(new HttpError(429, 'Too many requests — try again in a minute'));
-    rec.push(now);
-    hits.set(req.ip, rec);
-    next();
-  };
-}
 
 export default function api(db) {
   const r = Router();
@@ -35,15 +23,20 @@ export default function api(db) {
   };
   const op = (req) => req.user.name;
 
-  r.get('/health', (req, res) => res.json({ ok: true }));
+  /* Railway's health check: answers only when the database does */
+  r.get('/health', (req, res) => {
+    db.prepare('SELECT 1').get();
+    res.json({ ok: true, captcha: turnstileEnabled() });
+  });
 
   /* ---------- auth ---------- */
-  r.post('/auth/login', loginThrottle, (req, res) => {
+  const loginLimit = rateLimit(db, 'login', 10, 5 * 60000, 'Too many attempts — wait a few minutes');
+  r.post('/auth/login', loginLimit, (req, res) => {
     const role = oneOf(req.body.role, 'role', ['operator', 'owner']);
     const name = str(req.body.name, 'Name', { max: 60 });
     const u = db.prepare('SELECT * FROM users WHERE role=? AND name=? COLLATE NOCASE').get(role, name);
     if (!u || !verifyPassword(String(req.body.password || ''), u.pass_hash)) throw new HttpError(401, 'Wrong name or password');
-    clearThrottle(req);
+    clearRate(db, 'login', req);
     const user = { id: u.id, role: u.role, name: u.name };
     res.json({ token: signToken(user), user, state: stateFor(db, user) });
   });
@@ -54,11 +47,12 @@ export default function api(db) {
   r.get('/state', (req, res) => res.json({ state: stateFor(db, req.user) }));
 
   /* ---------- public / customer ---------- */
-  const pub = limit(30, 60000);
+  const pub = rateLimit(db, 'public', 30, 60000);
+  const bookLimit = rateLimit(db, 'booking', 10, 10 * 60000, 'Terlalu banyak booking dari jaringan ini — coba lagi nanti.');
   r.post('/public/member-lookup', pub, (req, res) => res.json({ data: booking.lookupMember(db, req.body.phone) }));
-  r.post('/public/bookings', pub, wrap((req) => booking.createBooking(db, req.body)));
-  r.get('/public/bookings/:code', (req, res) => res.json({ data: booking.getBooking(db, req.params.code) }));
-  r.post('/public/feedback', limit(5, 60000), wrap((req) => owner.addFeedback(db, req.body.text)));
+  r.post('/public/bookings', bookLimit, turnstile(), wrap((req) => booking.createBooking(db, req.body)));
+  r.get('/public/bookings/:code', pub, (req, res) => res.json({ data: booking.getBooking(db, req.params.code) }));
+  r.post('/public/feedback', rateLimit(db, 'feedback', 5, 60000), wrap((req) => owner.addFeedback(db, req.body.text)));
 
   /* ---------- operator (also open to the owner) ---------- */
   const staff = Router();
@@ -97,6 +91,7 @@ export default function api(db) {
   own.post('/feedback/:id/pin', wrap((req) => owner.pinFeedback(db, req.params.id)));
   own.post('/feedback/:id/done', wrap((req) => owner.feedbackDone(db, req.params.id)));
   own.get('/summary', (req, res) => res.json({ data: summary(db, req.query.days) }));
+  own.get('/stats', (req, res) => res.json({ data: stats(db, req.query.months) }));
   own.get('/export/receipts.csv', (req, res) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="rad-receipts.csv"');

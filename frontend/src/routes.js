@@ -1,7 +1,7 @@
 /* ================= URL MAP =================
-   One table for every place that decides where a URL goes: the React router
-   (src/App.jsx), the Vercel function (api/router.mjs) and the local dev /
-   preview server (vite.config.js). Plain JS, no React, so all three can import it.
+   The one table of which URLs are pages. vercel.json sends every path to
+   index.html; src/App.jsx then redirects anything that is not a page
+   (resolveRedirect below). Plain JS, no React.
 
    Three areas, each with an entry page:
      /        customer pages   → entry /

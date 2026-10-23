@@ -1,4 +1,13 @@
-export function rupiah(n) { return 'Rp ' + n.toLocaleString('id-ID'); }
+export function rupiah(n) { return 'Rp ' + Math.round(n || 0).toLocaleString('id-ID'); }
+
+/* The one pricing rule (same as backend/src/util.js priceFor — keep identical):
+   hourly rate, minus Rp 5.000 for each hour after the first, capped at two
+   discounted hours. 1 jam 50k · 2 jam 95k · 3 jam 140k · 4 jam 190k; part
+   hours pro-rated. The server always recomputes; this is for display. */
+export function priceFor(rate, hours) {
+  if (!(hours > 0)) return 0;
+  return Math.round(rate * hours - Math.min(Math.max(hours - 1, 0), 2) * 5000);
+}
 
 export function billingFormatClock(d) {
   function pad(n) { return n < 10 ? '0' + n : '' + n; }

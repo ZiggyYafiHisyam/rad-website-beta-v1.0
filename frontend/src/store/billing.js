@@ -1,5 +1,5 @@
 import { S, notify, ROOM_META } from './state';
-import { billingFormatClock, billingFormatDuration } from './format';
+import { billingFormatClock, billingFormatDuration, priceFor } from './format';
 import { liveRoomById, bookingById, addonFree } from './inventory';
 import { docOpen } from './docs';
 import { api, run, once } from './api';
@@ -27,7 +27,7 @@ export function personalHours(sec) {
   return Math.max(1, hrs);
 }
 export function personalAmount(st) {
-  return Math.round(personalHours(st.elapsedSec) * (st.rate || 50000));
+  return priceFor(st.rate || 50000, personalHours(st.elapsedSec));
 }
 
 /* ================= BILLING MODAL ================= */
@@ -248,7 +248,7 @@ export function openPayment(boxId, hours, note, reason) {
     name: box_name(boxId),
     cust: st.customer,
     hours: hours,
-    roomAmt: Math.round(hours * (st.rate || 50000)),
+    roomAmt: priceFor(st.rate || 50000, hours),
     charges: chargeList(boxId).slice(),
     note: note, reason: reason,
     memberPhone: st.memberPhone || null,
@@ -395,7 +395,7 @@ export function ownerOpenSession(boxId) {
   const room = liveRoomById(boxId) || { name: boxId, rate: 50000 };
   const personal = st.mode === 'personal';
   const used = personal ? (st.elapsedSec || 0) : (st.totalSec || 0) - st.remainingSec;
-  const accrued = personal ? personalAmount(st) : Math.round(used / 3600 * (room.rate || 50000));
+  const accrued = personal ? personalAmount(st) : priceFor(st.rate || room.rate || 50000, used / 3600);
   docOpen('Running session · ' + room.name, {
     kind: 'session',
     head: st.customer + ' · started ' + billingFormatClock(st.startedAt) + ' · ' + (personal ? 'personal · stopwatch' : Math.round((st.totalSec || 0) / 3600) + ' jam booked'),

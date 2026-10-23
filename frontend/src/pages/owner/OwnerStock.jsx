@@ -48,8 +48,8 @@ export default function OwnerStock() {
           <div className="card" style={{ padding: "0", overflow: "hidden", marginBottom: "4px" }}>
             <div style={{ display: "grid", gridTemplateColumns: "1.25fr 1fr 1fr", gap: "6px", padding: "9px 12px", fontSize: "9.5px", color: "var(--text-faint)", borderBottom: "1px solid var(--border)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
               <span>TV / Room</span>
-              <span style={{ textAlign: "right" }}>Weekday</span>
-              <span style={{ textAlign: "right" }}>Weekend</span>
+              <span style={{ textAlign: "right" }}>Per jam</span>
+              <span style={{ textAlign: "right" }}>3 jam</span>
             </div>
             <div id="owner-rate-rows"><RateRows /></div>
           </div>

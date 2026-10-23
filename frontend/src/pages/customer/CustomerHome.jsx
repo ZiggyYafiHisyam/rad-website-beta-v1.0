@@ -1,15 +1,79 @@
-import { useStore, custFilter, openRoom, rupiah, custRateFor } from '../../store';
+import { useStore, custFilter, openRoom, rupiah, custRateFor, SHOP_WA_URL, SHOP_ADDRESS, SHOP_NEWS } from '../../store';
 import { Page, Phone, CustomerTabs } from '../../components/Phone';
 import { IMG } from '../../assets/images';
+
+/* Card photo per unit; any unit the owner adds later falls back by type */
+const PHOTO = { 'billing-private': 'private-room.jpg', 'billing-vip': 'vip-room.jpg', 'billing-lounge': 'lounge-room.jpg' };
+const photoFor = (r) => IMG[PHOTO[r.id] || (r.type === 'room' ? 'lounge-room.jpg' : 'tv.png')];
+
+const PILL = {
+  available: { cls: 'available', text: 'Available' },
+  booked: { cls: 'booked', text: 'Booked' },
+  inuse: { cls: 'inuse', text: 'In use' },
+  maintenance: { cls: 'off', text: 'Maintenance' }
+};
+const SHADOW = "0 1px 5px rgba(0,0,0,0.85)";
+
+/* "Max 2 · PS 4, Netflix" -> "Max 2 orang · PS 4, Netflix" */
+function amenLine(r) {
+  const a = r.amen || '';
+  return r.type === 'room' ? a.replace(/^Max (\d+) ·/, 'Max $1 orang ·') : a;
+}
+
+function RoomCard({ r, st, shown }) {
+  const big = r.type === 'room';
+  const status = st.status;
+  const ready = status === 'available';
+  const p = PILL[status] || PILL.available;
+  const note = status === 'inuse' ? 'Sedang dipakai' : (status === 'maintenance' ? 'Sedang perbaikan' : '');
+  return (
+    <div className="room-card" data-kind={r.type} data-status={status} onClick={() => openRoom(r.id)}
+      style={{ gridColumn: big ? "span 2" : undefined, minHeight: big ? "152px" : "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${photoFor(r)}')`, backgroundSize: "cover", backgroundPosition: "center", display: shown ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", opacity: ready ? undefined : "0.8", borderColor: ready ? "rgba(47,143,255,0.5)" : undefined }}>
+      <span className={'pill ' + p.cls} style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>{p.text}</span>
+      {note ? <span style={{ position: "absolute", top: "12px", right: "10px", fontSize: "9px", color: "rgba(237,241,250,0.8)", textShadow: SHADOW }}>{note}</span> : null}
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "10px", position: "relative", zIndex: "1" }}>
+        <div style={{ minWidth: "0" }}>
+          <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: big ? "19px" : "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: SHADOW }}>{r.name}</div>
+          <div style={{ fontSize: big ? "10px" : "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: SHADOW }}>{amenLine(r)}</div>
+          {st.next ? <div style={{ fontSize: "9px", color: "var(--amber)", marginTop: "2px", textShadow: SHADOW }}>Dibooking {st.next}</div> : null}
+          <div style={{ marginTop: big ? "4px" : "5px" }}>
+            <div className="cust-rate" data-room={r.id} style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: SHADOW }}>
+              {rupiah(custRateFor(r.id))}
+              <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
+            </div>
+          </div>
+        </div>
+        {big && ready ? <span className="btn sm primary" style={{ flexShrink: "0", padding: "5px 11px", fontSize: "10.5px" }}>Booking</span> : null}
+      </div>
+    </div>
+  );
+}
 
 export default function CustomerHome() {
   const S = useStore();
   const f = S.custFilterValue;
+  const statusOf = (id) => (S.roomStatus && S.roomStatus[id]) || { status: S.roomMaintenance[id] ? 'maintenance' : 'available', next: '' };
   /* same rule the prototype's custFilter() applied to each card */
   const cardShown = (kind, status) => f === 'all' || (f === 'available' && status === 'available') || f === kind;
   const chipStyle = (key) => (key === f
     ? { cursor: "pointer", whiteSpace: "nowrap", color: "#0A0D14", background: "var(--blue-bright)", borderColor: "var(--blue-bright)" }
     : { cursor: "pointer", whiteSpace: "nowrap" });
+  const rooms = S.LIVE_ROOMS;
+  const count = (st) => rooms.filter((r) => statusOf(r.id).status === st).length;
+  const ready = count('available');
+  const inUse = count('inuse');
+  const bookedToday = rooms.filter((r) => statusOf(r.id).status === 'booked' || statusOf(r.id).next).length;
+  const tvs = rooms.filter((r) => r.type !== 'room');
+  const bigRooms = rooms.filter((r) => r.type === 'room');
+  /* opening hours come from the server's booking rules */
+  const open = S.bookingRules.openHour;
+  const close = open + S.bookingRules.slotCount;
+  /* the shop's clock, not the visitor's phone */
+  let hourNow = new Date().getHours();
+  try { hourNow = +new Intl.DateTimeFormat('en-GB', { timeZone: S.bookingRules.tz || 'Asia/Jakarta', hour: 'numeric', hourCycle: 'h23' }).format(new Date()); } catch (e) { /* old browser: local time */ }
+  const isOpen = hourNow >= open && hourNow < close;
+  const pad = (h) => (h % 24 < 10 ? '0' : '') + (h % 24) + '.00';
+  const hoursText = 'Setiap hari ' + pad(open) + ' – ' + (close === 24 ? '24.00' : pad(close)) + (SHOP_ADDRESS ? ' · ' + SHOP_ADDRESS : '');
   return (
     <Page id="customer-home">
       <Phone>
@@ -52,64 +116,69 @@ export default function CustomerHome() {
           </div>
           <div className="card" style={{ padding: "0", overflow: "hidden", marginBottom: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "11px 13px", borderBottom: "1px solid var(--border)" }}>
-              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: "var(--green)", boxShadow: "0 0 8px var(--green)", flexShrink: "0" }} />
+              <span style={{ width: "7px", height: "7px", borderRadius: "50%", background: isOpen ? "var(--green)" : "var(--red)", boxShadow: "0 0 8px " + (isOpen ? "var(--green)" : "var(--red)"), flexShrink: "0" }} />
               <div style={{ flex: "1", minWidth: "0" }}>
-                <div style={{ fontSize: "12.5px", fontWeight: "600" }}>Buka sekarang</div>
-                <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Setiap hari 10.00 – 24.00 · Jl. Merdeka 21</div>
+                <div style={{ fontSize: "12.5px", fontWeight: "600" }}>{isOpen ? 'Buka sekarang' : 'Tutup · buka ' + pad(open)}</div>
+                <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>{hoursText}</div>
               </div>
-              <span className="pill available" style={{ fontSize: "9px" }}>4 siap</span>
+              <span className={'pill ' + (ready ? 'available' : 'off')} style={{ fontSize: "9px" }}>{ready} siap</span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr" }}>
               <div style={{ padding: "10px 4px", textAlign: "center", borderRight: "1px solid var(--border)" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--green)", lineHeight: "1" }}>4</div>
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--green)", lineHeight: "1" }}>{ready}</div>
                 <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "3px" }}>Siap dipakai</div>
               </div>
               <div style={{ padding: "10px 4px", textAlign: "center", borderRight: "1px solid var(--border)" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--red)", lineHeight: "1" }}>2</div>
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--red)", lineHeight: "1" }}>{inUse}</div>
                 <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "3px" }}>Dipakai</div>
               </div>
               <div style={{ padding: "10px 4px", textAlign: "center" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--amber)", lineHeight: "1" }}>2</div>
+                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "20px", color: "var(--amber)", lineHeight: "1" }}>{bookedToday}</div>
                 <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "3px" }}>Dibooking</div>
               </div>
             </div>
           </div>
-          <div className="card" style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
-            <img src={IMG["operator.jpg"]} style={{ width: "34px", height: "34px", borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: "0" }} />
-            <div style={{ flex: "1", minWidth: "0" }}>
-              <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Operator jaga hari ini</div>
-              <div style={{ fontSize: "13px", fontWeight: "600" }}>Qori</div>
-              <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "1px" }}>Tanya jadwal atau titip pesan lewat WhatsApp</div>
+          {SHOP_WA_URL ? (
+            <div className="card" style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+              <img src={IMG["operator.jpg"]} style={{ width: "34px", height: "34px", borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: "0" }} />
+              <div style={{ flex: "1", minWidth: "0" }}>
+                <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Operator RAD Playstation</div>
+                <div style={{ fontSize: "13px", fontWeight: "600" }}>Chat lewat WhatsApp</div>
+                <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "1px" }}>Tanya jadwal atau titip pesan</div>
+              </div>
+              <a href={SHOP_WA_URL} target="_blank" rel="noopener noreferrer" style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#25D366", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="#0B0B0F">
+                  <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.46 1.32 4.96L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.5.06-1.06.28-3.57-.74-3-1.22-4.94-4.28-5.09-4.48-.15-.2-1.22-1.62-1.22-3.1s.78-2.2 1.06-2.5c.28-.3.6-.36.8-.36h.58c.19 0 .43-.02.66.5.24.55.8 1.9.87 2.03.07.14.11.3.02.49-.09.19-.14.3-.27.46-.14.16-.29.36-.41.48-.14.14-.28.29-.12.56.16.28.71 1.17 1.52 1.9 1.05.94 1.93 1.23 2.2 1.37.28.14.44.12.6-.07.16-.19.68-.78.87-1.05.19-.27.37-.22.62-.13.25.09 1.6.75 1.87.89.28.14.46.2.53.32.07.11.07.65-.17 1.33z" />
+                </svg>
+              </a>
             </div>
-            <a href="https://wa.me/6281234567890" target="_blank" style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#25D366", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="#0B0B0F">
-                <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.46 1.32 4.96L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.5.06-1.06.28-3.57-.74-3-1.22-4.94-4.28-5.09-4.48-.15-.2-1.22-1.62-1.22-3.1s.78-2.2 1.06-2.5c.28-.3.6-.36.8-.36h.58c.19 0 .43-.02.66.5.24.55.8 1.9.87 2.03.07.14.11.3.02.49-.09.19-.14.3-.27.46-.14.16-.29.36-.41.48-.14.14-.28.29-.12.56.16.28.71 1.17 1.52 1.9 1.05.94 1.93 1.23 2.2 1.37.28.14.44.12.6-.07.16-.19.68-.78.87-1.05.19-.27.37-.22.62-.13.25.09 1.6.75 1.87.89.28.14.46.2.53.32.07.11.07.65-.17 1.33z" />
-              </svg>
-            </a>
-          </div>
-          <div className="banner" style={{ marginBottom: "10px" }}>Weekend promo — 3 jam bayar 2, setiap Jumat & Sabtu</div>
-          <div className="row" style={{ marginBottom: "7px" }}>
-            <div className="section-label" style={{ margin: "0" }}>What's new</div>
-            <span style={{ fontSize: "9.5px", color: "var(--text-faint)" }}>Update 15 Sep</span>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "18px" }}>
-            <span className="chip" style={{ color: "var(--purple)", borderColor: "rgba(139,107,255,0.3)" }}>Tekken 8 added to TV 2</span>
-            {" "}
-            <span className="chip" style={{ color: "var(--cyan)", borderColor: "rgba(56,232,255,0.28)" }}>Stick PS 5 baru di TV 1</span>
-          </div>
+          ) : null}
+          <div className="banner" style={{ marginBottom: "10px" }}>Main lebih lama, lebih hemat — Rp 5.000 off tiap jam tambahan (maks. 2 jam)</div>
+          {SHOP_NEWS.length ? (
+            <>
+              <div className="row" style={{ marginBottom: "7px" }}>
+                <div className="section-label" style={{ margin: "0" }}>What's new</div>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "18px" }}>
+                {SHOP_NEWS.map((n, i) => (
+                  <span key={i} className="chip" style={i % 2 ? { color: "var(--cyan)", borderColor: "rgba(56,232,255,0.28)" } : { color: "var(--purple)", borderColor: "rgba(139,107,255,0.3)" }}>{n}</span>
+                ))}
+              </div>
+            </>
+          ) : null}
           <div className="section-label">Cara booking</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "7px", marginBottom: "20px" }}>
             <div className="card" style={{ padding: "10px 9px" }}>
               <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "15px", color: "var(--blue-bright)", lineHeight: "1" }}>1</div>
-              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Pilih TV atau room & jam main</div>
+              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Pilih TV atau room, tanggal & jam main</div>
             </div>
             <div className="card" style={{ padding: "10px 9px" }}>
               <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "15px", color: "var(--blue-bright)", lineHeight: "1" }}>2</div>
-              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Tambah add-on & snack kalau perlu</div>
+              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Tambah add-on kalau perlu</div>
             </div>
             <div className="card" style={{ padding: "10px 9px" }}>
               <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "15px", color: "var(--blue-bright)", lineHeight: "1" }}>3</div>
-              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Bayar cash atau QRIS di kasir</div>
+              <div style={{ fontSize: "10.5px", color: "var(--text-dim)", marginTop: "4px", lineHeight: "1.4" }}>Bayar cash atau QRIS, tunjukkan kode ke operator</div>
             </div>
           </div>
           <div className="row" style={{ marginBottom: "9px" }}>
@@ -117,134 +186,19 @@ export default function CustomerHome() {
             <span style={{ fontSize: "9.5px", color: "var(--text-faint)" }}>Tap untuk booking</span>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "11px" }}>
-            <span className="chip cust-filter" data-f="all" onClick={() => custFilter('all')} style={chipStyle('all')}>Semua 8</span>
+            <span className="chip cust-filter" data-f="all" onClick={() => custFilter('all')} style={chipStyle('all')}>Semua {rooms.length}</span>
             {" "}
-            <span className="chip cust-filter" data-f="available" onClick={() => custFilter('available')} style={chipStyle('available')}>Siap 4</span>
+            <span className="chip cust-filter" data-f="available" onClick={() => custFilter('available')} style={chipStyle('available')}>Siap {ready}</span>
             {" "}
-            <span className="chip cust-filter" data-f="tv" onClick={() => custFilter('tv')} style={chipStyle('tv')}>TV 5</span>
+            <span className="chip cust-filter" data-f="tv" onClick={() => custFilter('tv')} style={chipStyle('tv')}>TV {tvs.length}</span>
             {" "}
-            <span className="chip cust-filter" data-f="room" onClick={() => custFilter('room')} style={chipStyle('room')}>Room 3</span>
+            <span className="chip cust-filter" data-f="room" onClick={() => custFilter('room')} style={chipStyle('room')}>Room {bigRooms.length}</span>
           </div>
           <div id="cust-room-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "9px" }}>
-            <div className="room-card" data-kind="tv" data-status="booked" onClick={() => openRoom('billing-tv1')} style={{ minHeight: "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["tv.png"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("tv", "booked") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", opacity: "0.8" }}>
-              <span className="pill booked" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Booked</span>
-              <div style={{ position: "relative", zIndex: "1" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>TV 1</div>
-                <div style={{ fontSize: "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Reguler · PS 5</div>
-                <div style={{ fontSize: "9px", color: "var(--amber)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Dibooking 18.00</div>
-                <div style={{ marginTop: "5px" }}>
-                  <div className="cust-rate" data-room="billing-tv1" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                    {rupiah(custRateFor('billing-tv1'))}
-                    <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="room-card" data-kind="tv" data-status="available" onClick={() => openRoom('billing-tv2')} style={{ minHeight: "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["tv.png"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("tv", "available") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", borderColor: "rgba(47,143,255,0.5)" }}>
-              <span className="pill available" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Available</span>
-              <div style={{ position: "relative", zIndex: "1" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>TV 2</div>
-                <div style={{ fontSize: "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Reguler · PS 5</div>
-                <div style={{ marginTop: "5px" }}>
-                  <div className="cust-rate" data-room="billing-tv2" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                    {rupiah(custRateFor('billing-tv2'))}
-                    <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                  </div>
-                </div>
-                <span className="btn sm primary" style={{ display: "block", width: "100%", marginTop: "6px", padding: "5px 0", fontSize: "10.5px", textAlign: "center" }}>Booking</span>
-              </div>
-            </div>
-            <div className="room-card" data-kind="tv" data-status="inuse" onClick={() => openRoom('billing-tv3')} style={{ minHeight: "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["tv.png"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("tv", "inuse") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", opacity: "0.8" }}>
-              <span className="pill inuse" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>In use</span>
-              <div style={{ position: "relative", zIndex: "1" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>TV 3</div>
-                <div style={{ fontSize: "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Reguler · PS 5</div>
-                <div style={{ fontSize: "9px", color: "var(--amber)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Sedang dipakai</div>
-                <div style={{ marginTop: "5px" }}>
-                  <div className="cust-rate" data-room="billing-tv3" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                    {rupiah(custRateFor('billing-tv3'))}
-                    <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="room-card" data-kind="tv" data-status="booked" onClick={() => openRoom('billing-tv4')} style={{ minHeight: "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["tv.png"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("tv", "booked") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", opacity: "0.8" }}>
-              <span className="pill booked" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Booked</span>
-              <div style={{ position: "relative", zIndex: "1" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>TV 4</div>
-                <div style={{ fontSize: "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Reguler · PS 5</div>
-                <div style={{ fontSize: "9px", color: "var(--amber)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Dibooking 19.00</div>
-                <div style={{ marginTop: "5px" }}>
-                  <div className="cust-rate" data-room="billing-tv4" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                    {rupiah(custRateFor('billing-tv4'))}
-                    <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="room-card" data-kind="tv" data-status="available" onClick={() => openRoom('billing-tv5')} style={{ minHeight: "140px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["tv.png"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("tv", "available") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", borderColor: "rgba(47,143,255,0.5)" }}>
-              <span className="pill available" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Available</span>
-              <div style={{ position: "relative", zIndex: "1" }}>
-                <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "16px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>TV 5</div>
-                <div style={{ fontSize: "9.5px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Reguler · PS 4</div>
-                <div style={{ marginTop: "5px" }}>
-                  <div className="cust-rate" data-room="billing-tv5" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                    {rupiah(custRateFor('billing-tv5'))}
-                    <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                  </div>
-                </div>
-                <span className="btn sm primary" style={{ display: "block", width: "100%", marginTop: "6px", padding: "5px 0", fontSize: "10.5px", textAlign: "center" }}>Booking</span>
-              </div>
-            </div>
-            <div className="room-card" data-kind="room" data-status="available" onClick={() => openRoom('billing-private')} style={{ gridColumn: "span 2", minHeight: "152px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["private-room.jpg"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("room", "available") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", borderColor: "rgba(47,143,255,0.5)" }}>
-              <span className="pill available" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Available</span>
-              <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "10px", position: "relative", zIndex: "1" }}>
-                <div style={{ minWidth: "0" }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "19px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Private Room</div>
-                  <div style={{ fontSize: "10px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Max 2 orang · PS 4, Netflix</div>
-                  <div style={{ marginTop: "4px" }}>
-                    <div className="cust-rate" data-room="billing-private" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                      {rupiah(custRateFor('billing-private'))}
-                      <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                    </div>
-                  </div>
-                </div>
-                <span className="btn sm primary" style={{ flexShrink: "0", padding: "5px 11px", fontSize: "10.5px" }}>Booking</span>
-              </div>
-            </div>
-            <div className="room-card" data-kind="room" data-status="inuse" onClick={() => openRoom('billing-vip')} style={{ gridColumn: "span 2", minHeight: "152px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["vip-room.jpg"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("room", "inuse") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", opacity: "0.8" }}>
-              <span className="pill inuse" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>In use</span>
-              {" "}
-              <span style={{ position: "absolute", top: "12px", right: "10px", fontSize: "9px", color: "rgba(237,241,250,0.8)", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Sedang dipakai</span>
-              <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "10px", position: "relative", zIndex: "1" }}>
-                <div style={{ minWidth: "0" }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "19px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>VIP Room</div>
-                  <div style={{ fontSize: "10px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Max 4 orang · PS 4, Netflix, Karaoke</div>
-                  <div style={{ marginTop: "4px" }}>
-                    <div className="cust-rate" data-room="billing-vip" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                      {rupiah(custRateFor('billing-vip'))}
-                      <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="room-card" data-kind="room" data-status="available" onClick={() => openRoom('billing-lounge')} style={{ gridColumn: "span 2", minHeight: "152px", position: "relative", padding: "12px", overflow: "hidden", borderRadius: "14px", border: "1px solid var(--border)", backgroundImage: `linear-gradient(175deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.32) 45%, rgba(0,0,0,0.9) 100%), url('${IMG["lounge-room.jpg"]}')`, backgroundSize: "cover", backgroundPosition: "center", display: cardShown("room", "available") ? "flex" : "none", flexDirection: "column", justifyContent: "flex-end", cursor: "pointer", borderColor: "rgba(47,143,255,0.5)" }}>
-              <span className="pill available" style={{ position: "absolute", top: "10px", left: "10px", fontSize: "9px", padding: "3px 7px" }}>Available</span>
-              <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "10px", position: "relative", zIndex: "1" }}>
-                <div style={{ minWidth: "0" }}>
-                  <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "19px", lineHeight: "1.1", color: "#FFFFFF", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Lounge Room</div>
-                  <div style={{ fontSize: "10px", color: "rgba(237,241,250,0.86)", marginTop: "2px", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>Max 10 orang · PS 4, Netflix, Board game + meja meeting</div>
-                  <div style={{ marginTop: "4px" }}>
-                    <div className="cust-rate" data-room="billing-lounge" style={{ fontSize: "11px", fontWeight: "600", color: "var(--cyan)", whiteSpace: "nowrap", textShadow: "0 1px 5px rgba(0,0,0,0.85)" }}>
-                      {rupiah(custRateFor('billing-lounge'))}
-                      <span style={{ color: "rgba(237,241,250,0.6)", fontWeight: "400" }}>/jam</span>
-                    </div>
-                  </div>
-                </div>
-                <span className="btn sm primary" style={{ flexShrink: "0", padding: "5px 11px", fontSize: "10.5px" }}>Booking</span>
-              </div>
-            </div>
+            {tvs.concat(bigRooms).map((r) => {
+              const st = statusOf(r.id);
+              return <RoomCard key={r.id} r={r} st={st} shown={cardShown(r.type === 'room' ? 'room' : 'tv', st.status)} />;
+            })}
           </div>
         </div>
         <CustomerTabs active="customer-home" />

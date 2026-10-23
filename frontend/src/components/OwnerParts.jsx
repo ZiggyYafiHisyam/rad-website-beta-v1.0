@@ -2,9 +2,9 @@
    desktop console — the prototype copied the mobile markup across; here both
    views render the same component. */
 import {
-  useStore, rupiah, statShort, billingFormatDuration, MEMBER_POINT_CAP, HIST_DATES, STAT_MONTHS,
+  useStore, rupiah, statShort, priceFor, billingFormatDuration, MEMBER_POINT_CAP, HIST_DATES, statMonths,
   personalAmount, chargeTotal, liveBooked, ownerOpenSession,
-  statPickMonth, STAT_RANGE_OPTS, statRangeActive, statOpenDatePicker, statSetRange, statExportPdf, statExportCsv,
+  statPickMonth, statMonthByIdx, STAT_RANGE_OPTS, statRangeActive, statOpenDatePicker, statSetRange, statExportPdf, statExportCsv,
   statAttentionRows, statChartGeometry, ownerGo,
   refundPending, refundDecideOpen, refundById, refundForReceipt, docOpen,
   ownerOpenAudit, rptPickDate, ownerPinFeedback, histPickDate,
@@ -22,7 +22,7 @@ export function liveFloor(S) {
       inUse++;
       const personal = st.mode === 'personal';
       const used = personal ? (st.elapsedSec || 0) : (st.totalSec || 0) - st.remainingSec;
-      const accrued = personal ? personalAmount(st) : Math.round(used / 3600 * (room.rate || 50000));
+      const accrued = personal ? personalAmount(st) : priceFor(st.rate || room.rate || 50000, used / 3600);
       runningTotal += accrued;
       const extras = chargeTotal(room.id);
       return { room, kind:'inuse', st, personal, accrued, extras };
@@ -101,7 +101,7 @@ const optStyle = (active) => ({ padding: "10px 13px", fontSize: "12.5px", cursor
 
 export function MonthMenuOptions({ onDone }) {
   const S = useStore();
-  return STAT_MONTHS.map((m, i) => (
+  return statMonths().map((m, i) => (
     <div key={i} style={optStyle(i === S.statMonthIdx)} onClick={() => { onDone(); statPickMonth(i); }}>
       {(i === 0 ? 'This Month · ' : '') + m.label}
     </div>
@@ -131,7 +131,7 @@ export function ExportMenuOptions({ onDone, desktop }) {
     <>
       <div style={{ padding: desktop ? "9px 13px" : "9px 12px", borderBottom: "1px solid var(--border)", background: "var(--surface)" }}>
         <div style={{ fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Whole month</div>
-        <div style={{ fontSize: "12px", marginTop: "2px", color: "var(--blue-bright)" }}>{STAT_MONTHS[S.statMonthIdx].label}</div>
+        <div style={{ fontSize: "12px", marginTop: "2px", color: "var(--blue-bright)" }}>{statMonthByIdx(S.statMonthIdx).label}</div>
       </div>
       {opts.map((o, i) => desktop
         ? (
@@ -244,20 +244,20 @@ export function statTexts(S, f) {
   return {
     monthLabel: (S.statMonthIdx === 0 ? 'This Month · ' : '') + f.monthLabel,
     total: statShort(f.total),
-    rentals: statShort(Math.round(f.total * 0.85)),
-    snacks: statShort(Math.round(f.total * 0.15)),
-    disc: '-' + rupiah(Math.abs(f.disc)),
+    rentals: statShort(f.rent),
+    snacks: statShort(f.fnb),
+    disc: (f.disc < 0 ? '-' : (f.disc > 0 ? '+' : '')) + rupiah(Math.abs(f.disc)),
     trendLabel: S.statRange.type === 'month' ? 'Revenue trend' : f.trendLabel,
     unitNote: f.units.length + ' units',
-    cash: rupiah(Math.round(f.total * 0.46 / 1000) * 1000),
-    qris: rupiah(Math.round(f.total * 0.54 / 1000) * 1000),
+    cash: rupiah(f.cash),
+    qris: rupiah(f.qris),
     refunds: '-' + rupiah(f.refunds),
     gross: statShort(f.gross),
     refundCount: f.refundCount ? '· ' + f.refundCount + ' refund' + (f.refundCount > 1 ? 's' : '') : '',
     deltaShown: f.deltaPct !== null,
     deltaClass: 'pill ' + (f.deltaPct >= 0 ? 'available' : 'inuse'),
     delta: f.deltaPct === null ? '' : (f.deltaPct >= 0 ? '▲ +' : '▼ ') + f.deltaPct + '%',
-    topOp: f.topOperator ? f.topOperator.name + ' · ' + statShort(f.topOperator.amt) : 'Qori',
+    topOp: f.topOperator ? f.topOperator.name + ' · ' + statShort(f.topOperator.amt) : (f.loaded ? 'No sales yet' : 'Loading…'),
     topOpNote: f.topOperator ? 'Highest revenue this period · drawer ' + (f.topOperator.gap === 0 ? 'clean' : 'off by ' + rupiah(Math.abs(f.topOperator.gap))) : ''
   };
 }
@@ -435,7 +435,7 @@ export function RateRows() {
     <div key={r.id} style={{ display: "grid", gridTemplateColumns: "1.25fr 1fr 1fr", gap: "6px", padding: "9px 12px", fontSize: "12.5px", alignItems: "center", borderBottom: i < S.LIVE_ROOMS.length - 1 ? "1px solid var(--border)" : undefined }}>
       <span>{r.name}</span>
       <span style={{ textAlign: "right", fontFamily: "'Rajdhani',sans-serif", fontWeight: "600", fontSize: "14px" }}>{rupiah(r.rate)}</span>
-      <span style={{ textAlign: "right", fontFamily: "'Rajdhani',sans-serif", fontWeight: "600", fontSize: "14px", color: "var(--amber)" }}>{rupiah(r.weekend || r.rate)}</span>
+      <span style={{ textAlign: "right", fontFamily: "'Rajdhani',sans-serif", fontWeight: "600", fontSize: "14px", color: "var(--text-dim)" }}>{rupiah(priceFor(r.rate, 3))}</span>
     </div>
   ));
 }
@@ -547,46 +547,96 @@ export function historyCounts(S) {
 export function rptDateLabel(S) {
   return (S.rptDate === HIST_DATES[0] ? 'Today · ' : '') + S.rptDate;
 }
-/* ---------- Performance detail — static demo charts (same in mobile + desktop) ---------- */
-export function PerfDayCard() {
+/* ---------- Operators: drawer gap per closed shift (newest first) ---------- */
+const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dayShort(dateStr) {
+  const p = String(dateStr || '').split(' ');
+  const m = MON.indexOf(p[1]);
+  if (p.length !== 3 || m === -1) return dateStr;
+  return HARI[new Date(Date.UTC(+p[2], m, +p[0])).getUTCDay()] + ' ' + (+p[0]);
+}
+
+export function ShiftGapRows({ desktop }) {
+  const S = useStore();
+  const rows = (S.ownerShifts || []).slice(0, 5);
+  const pad = desktop ? "10px 15px" : "9px 12px";
+  if (!rows.length) return <div style={{ padding: pad, fontSize: "11.5px", color: "var(--text-faint)" }}>No shift closed yet.</div>;
+  return rows.map((s, i) => (
+    <div key={s.id} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", padding: pad, borderBottom: i < rows.length - 1 ? "1px solid var(--border)" : undefined, fontSize: "12.5px" }}>
+      <span>{dayShort(s.date)}</span>
+      <span style={{ color: "var(--text-dim)" }}>{s.by}</span>
+      <span style={{ textAlign: "right", color: s.disc === 0 ? "var(--green)" : "var(--red)" }}>{(s.disc < 0 ? '-' : (s.disc > 0 ? '+' : '')) + rupiah(Math.abs(s.disc))}</span>
+    </div>
+  ));
+}
+
+/* ---------- Performance detail — drawn from the same real figures ---------- */
+const HARI_LONG = { Min: 'Minggu', Sen: 'Senin', Sel: 'Selasa', Rab: 'Rabu', Kam: 'Kamis', Jum: 'Jumat', Sab: 'Sabtu' };
+export function perfTexts(f) {
+  const busiest = f.units.slice().sort((a, b) => b.hours - a.hours)[0];
+  const occ = f.units.length ? Math.round(f.units.reduce((t, u) => t + u.occ, 0) / f.units.length) : 0;
+  const peak = f.byHour.reduce((a, b) => (b.v > a.v ? b : a), { h: null, v: 0 });
+  const day = f.byWeekday.reduce((a, b) => (b.v > a.v ? b : a), { label: null, v: 0 });
+  return {
+    sessions: f.sessions,
+    avgOcc: occ + '%',
+    busiest: busiest && busiest.hours ? busiest.name : '—',
+    busiestOcc: busiest && busiest.hours ? busiest.occ + '% occupied' : 'No sessions yet',
+    peakHour: peak.h === null ? '—' : (peak.h % 24 < 10 ? '0' : '') + (peak.h % 24) + '.00',
+    busiestDay: day.label ? HARI_LONG[day.label] : '—'
+  };
+}
+
+export function PerfDayCard({ f }) {
+  const vals = f.byWeekday;
+  const max = Math.max(1, ...vals.map((v) => v.v));
+  const top = Math.ceil(max / 3) * 3 || 3;
+  const peak = vals.reduce((a, b, i) => (b.v > vals[a].v ? i : a), 0);
   return (
     <>
       <svg viewBox="0 0 340 142" style={{ width: "100%", height: "auto" }}>
         <line x1="24" y1="110" x2="336" y2="110" stroke="#232838" strokeWidth="1" />
-        <line x1="24" y1="80" x2="336" y2="80" stroke="#232838" strokeWidth="0.7" strokeDasharray="3 4" />
-        <line x1="24" y1="51" x2="336" y2="51" stroke="#232838" strokeWidth="0.7" strokeDasharray="3 4" />
-        <line x1="24" y1="21" x2="336" y2="21" stroke="#232838" strokeWidth="0.7" strokeDasharray="3 4" />
+        {[1, 2, 3].map((k) => (
+          <g key={k}>
+            <line x1="24" y1={110 - k * 29.7} x2="336" y2={110 - k * 29.7} stroke="#232838" strokeWidth="0.7" strokeDasharray="3 4" />
+            <text x="18" y={113 - k * 29.7} fontSize="9" fill="#565E72" textAnchor="end">{Math.round(top * k / 3)}</text>
+          </g>
+        ))}
         <text x="18" y="113" fontSize="9" fill="#565E72" textAnchor="end">0</text>
-        <text x="18" y="83" fontSize="9" fill="#565E72" textAnchor="end">10</text>
-        <text x="18" y="54" fontSize="9" fill="#565E72" textAnchor="end">20</text>
-        <text x="18" y="24" fontSize="9" fill="#565E72" textAnchor="end">30</text>
         <defs>
           <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#5FB2FF" />
             <stop offset="100%" stopColor="#1E6FE0" />
           </linearGradient>
         </defs>
-        <rect x="32" y="68" width="28" height="42" rx="4" fill="url(#barGrad)" />
-        <rect x="76" y="77" width="28" height="33" rx="4" fill="url(#barGrad)" />
-        <rect x="120" y="83" width="28" height="27" rx="4" fill="url(#barGrad)" />
-        <rect x="164" y="71" width="28" height="39" rx="4" fill="url(#barGrad)" />
-        <rect x="208" y="45" width="28" height="65" rx="4" fill="url(#barGrad)" />
-        <rect x="252" y="18" width="28" height="92" rx="4" fill="#38E8FF" />
-        <rect x="296" y="33" width="28" height="77" rx="4" fill="url(#barGrad)" />
-        <text x="46" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Sen</text>
-        <text x="90" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Sel</text>
-        <text x="134" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Rab</text>
-        <text x="178" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Kam</text>
-        <text x="222" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Jum</text>
-        <text x="266" y="126" fontSize="9.5" fill="#38E8FF" textAnchor="middle">Sab</text>
-        <text x="310" y="126" fontSize="9.5" fill="#565E72" textAnchor="middle">Min</text>
+        {vals.map((v, i) => {
+          const h = Math.round(v.v / top * 89);
+          const x = 32 + i * 44;
+          const hot = i === peak && v.v > 0;
+          return (
+            <g key={v.label}>
+              <rect x={x} y={110 - h} width="28" height={Math.max(h, 0)} rx="4" fill={hot ? "#38E8FF" : "url(#barGrad)"} />
+              <text x={x + 14} y="126" fontSize="9.5" fill={hot ? "#38E8FF" : "#565E72"} textAnchor="middle">{v.label}</text>
+            </g>
+          );
+        })}
       </svg>
-      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "4px" }}>Weekend carries the week — Sabtu peaked at 31 bookings</div>
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "4px" }}>
+        {vals[peak].v ? 'Busiest on ' + HARI_LONG[vals[peak].label] + ' — ' + vals[peak].v + ' sessions paid · ' + f.rangeLabel.toLowerCase() : 'No sessions paid in this range yet'}
+      </div>
     </>
   );
 }
 
-export function PerfHourCard() {
+export function PerfHourCard({ f }) {
+  const vals = f.byHour;
+  const n = vals.length;
+  const max = Math.max(1, ...vals.map((v) => v.v));
+  const pts = vals.map((v, i) => ({ x: Math.round((24 + i * (305.5 / Math.max(1, n - 1))) * 10) / 10, y: Math.round((105 - v.v / max * 88) * 10) / 10, v }));
+  const peak = pts.reduce((a, b) => (b.v.v > a.v.v ? b : a), pts[0]);
+  const line = pts.map((p) => p.x + ',' + p.y).join(' ');
+  const label = (h) => (h % 24 < 10 ? '0' : '') + (h % 24) + '.00';
   return (
     <>
       <svg viewBox="0 0 340 130" style={{ width: "100%", height: "auto" }}>
@@ -597,59 +647,41 @@ export function PerfHourCard() {
           </linearGradient>
         </defs>
         <line x1="24" y1="105" x2="332" y2="105" stroke="#232838" strokeWidth="1" />
-        <path d="M24,95.2 47.5,90.3 71,90.3 94.5,80.6 118,85.4 141.5,75.7 165,65.9 188.5,61 212,46.3 235.5,31.7 259,17 282.5,26.8 306,51.2 329.5,75.7 L329.5,105 L24,105 Z" fill="url(#areaGrad)" />
-        <polyline points="24,95.2 47.5,90.3 71,90.3 94.5,80.6 118,85.4 141.5,75.7 165,65.9 188.5,61 212,46.3 235.5,31.7 259,17 282.5,26.8 306,51.2 329.5,75.7" fill="none" stroke="#38E8FF" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx="259" cy="17" r="3.5" fill="#38E8FF" />
-        <text x="259" y="11" fontSize="9" fill="#38E8FF" textAnchor="middle">18</text>
-        <text x="24" y="119" fontSize="9" fill="#565E72" textAnchor="middle">10.00</text>
-        <text x="94.5" y="119" fontSize="9" fill="#565E72" textAnchor="middle">13.00</text>
-        <text x="165" y="119" fontSize="9" fill="#565E72" textAnchor="middle">16.00</text>
-        <text x="235.5" y="119" fontSize="9" fill="#565E72" textAnchor="middle">19.00</text>
-        <text x="306" y="119" fontSize="9" fill="#565E72" textAnchor="middle">22.00</text>
+        {n ? <path d={'M' + line + ' L' + pts[n - 1].x + ',105 L24,105 Z'} fill="url(#areaGrad)" /> : null}
+        <polyline points={line} fill="none" stroke="#38E8FF" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+        {peak && peak.v.v ? (
+          <>
+            <circle cx={peak.x} cy={peak.y} r="3.5" fill="#38E8FF" />
+            <text x={peak.x} y={peak.y - 6} fontSize="9" fill="#38E8FF" textAnchor="middle">{peak.v.v}</text>
+          </>
+        ) : null}
+        {pts.filter((p, i) => i % 3 === 0).map((p) => (
+          <text key={p.v.h} x={p.x} y="119" fontSize="9" fill="#565E72" textAnchor="middle">{label(p.v.h)}</text>
+        ))}
       </svg>
-      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "4px" }}>Traffic builds after 17.00 and peaks at 20.00</div>
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "4px" }}>
+        {peak && peak.v.v ? 'Most payments are rung up around ' + label(peak.v.h) : 'No payments in this range yet'}
+      </div>
     </>
   );
 }
 
-export function PerfOccCard() {
+export function PerfOccCard({ f }) {
+  const units = f.units;
   return (
-    <>
-      <svg viewBox="0 0 340 196" style={{ width: "100%", height: "auto" }}>
-        <text x="0" y="14" fontSize="10.5" fill="#8993A8">TV 1</text>
-        <rect x="92" y="6" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="6" width="122" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="14" fontSize="10" fill="#8993A8">62%</text>
-        <text x="0" y="38" fontSize="10.5" fill="#8993A8">TV 2</text>
-        <rect x="92" y="30" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="30" width="145" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="38" fontSize="10" fill="#8993A8">74%</text>
-        <text x="0" y="62" fontSize="10.5" fill="#8993A8">TV 3</text>
-        <rect x="92" y="54" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="54" width="108" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="62" fontSize="10" fill="#8993A8">55%</text>
-        <text x="0" y="86" fontSize="10.5" fill="#8993A8">TV 4</text>
-        <rect x="92" y="78" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="78" width="94" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="86" fontSize="10" fill="#8993A8">48%</text>
-        <text x="0" y="110" fontSize="10.5" fill="#8993A8">TV 5</text>
-        <rect x="92" y="102" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="102" width="76" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="110" fontSize="10" fill="#8993A8">39%</text>
-        <text x="0" y="134" fontSize="10.5" fill="#8993A8">Private Room</text>
-        <rect x="92" y="126" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="126" width="159" height="10" rx="5" fill="#38E8FF" />
-        <text x="296" y="134" fontSize="10" fill="#8993A8">81%</text>
-        <text x="0" y="158" fontSize="10.5" fill="#8993A8">VIP Room</text>
-        <rect x="92" y="150" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="150" width="172" height="10" rx="5" fill="#38E8FF" />
-        <text x="296" y="158" fontSize="10" fill="#8993A8">88%</text>
-        <text x="0" y="182" fontSize="10.5" fill="#8993A8">Lounge Room</text>
-        <rect x="92" y="174" width="196" height="10" rx="5" fill="#171B26" />
-        <rect x="92" y="174" width="131" height="10" rx="5" fill="#2F8FFF" />
-        <text x="296" y="182" fontSize="10" fill="#8993A8">67%</text>
-      </svg>
-    </>
+    <svg viewBox={'0 0 340 ' + Math.max(24, units.length * 24 + 4)} style={{ width: "100%", height: "auto" }}>
+      {units.map((u, i) => {
+        const y = 6 + i * 24;
+        const w = Math.round(u.occ / 100 * 196);
+        return (
+          <g key={u.name}>
+            <text x="0" y={y + 8} fontSize="10.5" fill="#8993A8">{u.name}</text>
+            <rect x="92" y={y} width="196" height="10" rx="5" fill="#171B26" />
+            {w ? <rect x="92" y={y} width={w} height="10" rx="5" fill={u.occ >= 75 ? "#38E8FF" : "#2F8FFF"} /> : null}
+            <text x="296" y={y + 8} fontSize="10" fill="#8993A8">{u.occ}%</text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
-

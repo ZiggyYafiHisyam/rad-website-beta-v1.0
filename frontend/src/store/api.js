@@ -6,8 +6,15 @@
 import { S, HIST_DATES, PAGE_URLS, notify, goTo, staffDefaults } from './state';
 import demoData from '../demo/snapshot.json';
 
-/* Same origin in dev (Vite proxies /api). On a separate host, build with VITE_API_URL=https://your-backend */
+/* Same origin in dev (Vite proxies /api). On Vercel, set VITE_API_URL to the
+   Railway backend (https://rad-api.up.railway.app) — it is baked in at build time. */
 const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+/* Demo fallback (bundled snapshot when no backend answers) is OFF unless the
+   build sets VITE_DEMO_FALLBACK=true — e.g. a design preview. A real deploy
+   with the API down shows "Can't reach the server", never fake data. */
+export const DEMO_ALLOWED = import.meta.env.VITE_DEMO_FALLBACK === 'true';
+const DOWN_MSG = 'Can’t reach the server — check the connection and try again.';
 
 const TOKEN_KEY = 'rad.token';
 const USER_KEY = 'rad.user';
@@ -53,6 +60,15 @@ let issued = 0;    // sequence of requests sent
 let applied = 0;   // sequence of the newest snapshot already shown
 
 function offline(method) {
+  if (!DEMO_ALLOWED) {
+    if (!S.serverDown) { S.serverDown = true; }
+    S.ready = true;
+    notify();
+    if (method === 'GET') return null;
+    const err = new Error(DOWN_MSG);
+    err.network = true;
+    throw err;
+  }
   enterDemo();
   if (method === 'GET') return null;
   throw new Error(DEMO_WRITE_MSG);
@@ -152,7 +168,10 @@ export async function login(role, name, password) {
     body: JSON.stringify({ role, name, password })
   }).catch(() => null);
   const json = res ? await res.json().catch(() => null) : null;
-  if (!json) return demoSignIn(role, name);   // nothing answered: preview on demo data
+  if (!json) {
+    if (DEMO_ALLOWED) return demoSignIn(role, name);   // nothing answered: preview on demo data
+    throw new Error(DOWN_MSG);
+  }
   if (!res.ok) throw new Error(json.error || 'Sign-in failed');
   setSession(json.token, json.user);
   applied = ++issued;
@@ -170,5 +189,6 @@ function demoSignIn(role, name) {
 
 export function logout() {
   setSession(null);
+  S.ownerStats = null;
   refresh();
 }

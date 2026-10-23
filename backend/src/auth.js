@@ -56,16 +56,3 @@ export function requireRole(role) {
     next();
   };
 }
-
-/* Naive per-IP throttle for the login endpoint: 10 tries / 5 minutes */
-const attempts = new Map();
-export function loginThrottle(req, res, next) {
-  const key = req.ip;
-  const now = Date.now();
-  const rec = (attempts.get(key) || []).filter((t) => now - t < 5 * 60000);
-  if (rec.length >= 10) return next(new HttpError(429, 'Too many attempts — wait a few minutes'));
-  rec.push(now);
-  attempts.set(key, rec);
-  next();
-}
-export function clearThrottle(req) { attempts.delete(req.ip); }
