@@ -1,5 +1,8 @@
 # RAD Playstation: Pre-deployment plan
 
+> **Update 2026-12-02:** hosting changed again: the API now runs on **Vercel** (serverless function, same domain as the site)
+> with **Neon Postgres** as the database. Railway, Docker, SQLite and Litestream are gone. Deploy steps are in the root `README.md`.
+
 Status as of 2026-10-24. Repo state at the time: `main` @ `0d6fe71`. Backend (Express + SQLite) and frontend are disconnected, and the public Vercel build runs in demo-snapshot mode until development is approved.
 
 This file is the agreed plan for taking the online web (Track A) from demo to a real soft launch. Work top to bottom.

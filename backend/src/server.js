@@ -1,7 +1,8 @@
-/* RAD PlayStation backend: the JSON API only.
-     dev:   npm run dev here (port 3001) + npm run dev in /frontend (Vite proxies /api)
-     prod:  Railway runs this (see /railway.json, backend/Dockerfile); the
-            frontend is a static build on Vercel that calls it through VITE_API_URL */
+/* RAD PlayStation backend: the JSON API only, on Postgres (Neon).
+     prod:  Vercel runs createApp() as one serverless function (/api/index.js at
+            the repo root) on the same domain as the site — no CORS needed.
+     dev:   npm run dev here (port 3001) + npm run dev in /frontend (Vite proxies /api).
+            Both need DATABASE_URL (a Neon branch or a local Postgres). */
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,9 @@ function corsOrigins() {
 export function createApp(db) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY || 1 : false);
+  /* Vercel puts the visitor's address in X-Forwarded-For: trust one hop there,
+     so the rate limits count visitors rather than Vercel's proxy */
+  app.set('trust proxy', process.env.TRUST_PROXY ? +process.env.TRUST_PROXY || 1 : (process.env.VERCEL ? 1 : false));
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -53,6 +56,10 @@ export function createApp(db) {
       next();
     });
   }
+  /* the first request after a cold start creates / seeds the schema if needed */
+  app.use('/api', async (req, res, next) => {
+    try { await db.ready(); next(); } catch (e) { next(e); }
+  });
   app.use('/api', express.json({ limit: '100kb' }), attachUser, api(db));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown API route' }));
   app.get('/', (req, res) => res.json({ ok: true, service: 'rad-playstation-api', health: '/api/health' }));
@@ -63,8 +70,12 @@ export function createApp(db) {
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
     if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
     if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
-    if (err && err.code && String(err.code).startsWith('SQLITE_CONSTRAINT')) {
+    /* Postgres: 23xxx = constraint (duplicate number, unique name…), 22xxx = bad value */
+    if (err && typeof err.code === 'string' && err.code.startsWith('23')) {
       return res.status(409).json({ error: 'That conflicts with existing data' });
+    }
+    if (err && typeof err.code === 'string' && err.code.startsWith('22')) {
+      return res.status(400).json({ error: 'One of the values is not valid' });
     }
     console.error(err);
     res.status(500).json({ error: 'Something went wrong on the server' });
@@ -77,26 +88,23 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = +process.env.PORT || 3001;
   const origins = corsOrigins();
   if (PROD && !origins.length) console.warn('[warn] CORS_ORIGIN is empty — the Vercel site will not be able to call this API.');
-  if (PROD && !process.env.TRUST_PROXY) console.warn('[warn] TRUST_PROXY is unset — rate limits will see the proxy IP, not the visitor.');
   if (PROD && !turnstileEnabled()) console.warn('[warn] TURNSTILE_SECRET_KEY is unset — the booking form runs without a captcha.');
 
   /* No-show release keeps running even when nobody has the site open */
   const sweep = setInterval(() => {
-    try { releaseNoShows(db); } catch (e) { console.error('no-show sweep failed:', e.message); }
+    db.ready().then(() => releaseNoShows(db)).catch((e) => console.error('no-show sweep failed:', e.message));
   }, 60000);
 
   const server = createApp(db).listen(port, () => {
     console.log('RAD backend listening on port ' + port + (PROD ? ' (production)' : ''));
   });
 
-  /* Railway stops a deployment with SIGTERM: finish requests, then close the
-     database cleanly so the WAL is checkpointed before Litestream's last sync */
+  /* SIGTERM: finish open requests, then close the connection pool */
   const stop = (sig) => {
     console.log(sig + ' received — shutting down');
     clearInterval(sweep);
     server.close(() => {
-      try { db.close(); } catch (e) { /* already closed */ }
-      process.exit(0);
+      db.close().catch(() => {}).finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 8000).unref();
   };

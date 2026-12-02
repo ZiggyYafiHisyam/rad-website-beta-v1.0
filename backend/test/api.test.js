@@ -1,29 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDb } from '../src/db.js';
-import { createApp } from '../src/server.js';
+import { startServer } from './helpers.js';
 
-let server, base;
-const db = createDb(':memory:');
-
-test.before(async () => {
-  await new Promise((ok) => { server = createApp(db).listen(0, ok); });
-  base = 'http://localhost:' + server.address().port + '/api';
-});
-test.after(() => server.close());
-
-async function call(method, path, body, token) {
-  const res = await fetch(base + path, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
-  const text = await res.text();
-  let json;
-  try { json = JSON.parse(text); } catch (e) { json = text; }
-  return { status: res.status, json };
-}
-const login = async (role, name, password) => (await call('POST', '/auth/login', { role, name, password })).json;
+let call, login, stop;
+test.before(async () => { ({ call, login, stop } = await startServer()); });
+test.after(() => stop());
 
 test('public state hides staff data', async () => {
   const { json } = await call('GET', '/state');
@@ -35,12 +16,12 @@ test('public state hides staff data', async () => {
 test('auth: wrong password, roles enforced', async () => {
   assert.equal((await call('POST', '/auth/login', { role: 'operator', name: 'Qori', password: 'nope' })).status, 401);
   assert.equal((await call('POST', '/operator/sessions', { boxId: 'billing-tv1', customer: 'x' })).status, 401);
-  const op = await login('operator', 'Qori', 'rad1234');
+  const op = await login('operator', 'Qori', 'Qori');
   assert.equal((await call('PUT', '/owner/rates', { rows: [] }, op.token)).status, 403);
 });
 
 test('full session: start, charge, pay, points, receipts', async () => {
-  const op = (await login('operator', 'Qori', 'rad1234')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
   let r = await call('POST', '/operator/sessions', { boxId: 'billing-tv1', customer: 'Tester', mode: 'fixed', hours: 2 }, op);
   assert.equal(r.status, 200);
   assert.equal(r.json.state.billingState['billing-tv1'].totalSec, 7200);
@@ -69,7 +50,7 @@ test('full session: start, charge, pay, points, receipts', async () => {
 });
 
 test('personal stopwatch pause/resume and pricing', async () => {
-  const op = (await login('operator', 'Zeke', 'rad1234')).token;
+  const op = (await login('operator', 'Zeke', 'Zeke')).token;
   await call('POST', '/operator/sessions', { boxId: 'billing-tv2', customer: 'P', mode: 'personal' }, op);
   let r = await call('POST', '/operator/sessions/billing-tv2/pause', undefined, op);
   assert.equal(r.json.state.billingState['billing-tv2'].paused, true);
@@ -80,24 +61,35 @@ test('personal stopwatch pause/resume and pricing', async () => {
   assert.equal(r.json.data.total, 50000);
 });
 
-test('customer booking: validation, slot blocking, start from booking', async () => {
+test('customer booking: validation, slot blocking, future dates, start from booking', async () => {
   const bad = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: 5, endIdx: 4, name: 'A', wa: '1', method: 'QRIS' });
   assert.equal(bad.status, 400);
   const { json: pub } = await call('GET', '/state');
-  const free = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].filter((i) => pub.state.slotsTaken['billing-tv3'].indexOf(i) === -1);
-  const idx = free[free.length - 1];
-  if (idx === undefined) return; // shop hours are over — nothing bookable today
-  const ok = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust', wa: '0811-0000-1111', method: 'Cash di Lokasi' });
+  const tomorrow = pub.state.bookingDates[1].date;
+
+  /* tomorrow is always fully open, whatever the time of day the test runs */
+  const ok = await call('POST', '/public/bookings', { boxId: 'billing-tv3', date: tomorrow, startIdx: 3, endIdx: 3, name: 'Cust', wa: '0811-0000-1111', method: 'Cash di Lokasi' });
   assert.equal(ok.status, 200);
   assert.match(ok.json.data.code, /^CASH03-\d{8}-\d{3}$/);
   assert.equal(ok.json.data.total, 50000);
-  assert.ok(ok.json.state.slotsTaken['billing-tv3'].includes(idx));
-  const dup = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Cust2', wa: '0812-0000-2222', method: 'QRIS' });
+  assert.ok(ok.json.state.slotsByDate[tomorrow]['billing-tv3'].includes(3));
+  const dup = await call('POST', '/public/bookings', { boxId: 'billing-tv3', date: tomorrow, startIdx: 3, endIdx: 3, name: 'Cust2', wa: '0812-0000-2222', method: 'QRIS' });
   assert.equal(dup.status, 409);
 
-  const op = (await login('operator', 'Mutya', 'rad1234')).token;
-  const st = (await call('GET', '/state', undefined, op)).json.state;
-  const bk = st.todayBookings.find((b) => b.code === ok.json.data.code);
+  const op = (await login('operator', 'Mutya', 'Mutya')).token;
+  let st = (await call('GET', '/state', undefined, op)).json.state;
+  const up = st.upcomingBookings.find((b) => b.code === ok.json.data.code);
+  assert.ok(up);
+  assert.equal((await call('POST', '/operator/sessions/from-booking', { bookingId: up.dbId }, op)).status, 409);
+
+  /* today: only while the shop still has an hour left */
+  const free = [...Array(14).keys()].filter((i) => pub.state.slotsTaken['billing-tv3'].indexOf(i) === -1);
+  const idx = free[free.length - 1];
+  if (idx === undefined) return;
+  const t = await call('POST', '/public/bookings', { boxId: 'billing-tv3', startIdx: idx, endIdx: idx, name: 'Today', wa: '0811-0000-3333', method: 'QRIS' });
+  assert.equal(t.status, 200);
+  st = (await call('GET', '/state', undefined, op)).json.state;
+  const bk = st.todayBookings.find((b) => b.code === t.json.data.code);
   assert.ok(bk);
   const s = await call('POST', '/operator/sessions/from-booking', { bookingId: bk.dbId }, op);
   assert.equal(s.status, 200);
@@ -106,8 +98,8 @@ test('customer booking: validation, slot blocking, start from booking', async ()
 });
 
 test('refund workflow: request, owner approves, second decision refused', async () => {
-  const op = (await login('operator', 'Qori', 'rad1234')).token;
-  const owner = (await login('owner', 'owner', 'owner1234')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
+  const owner = (await login('owner', 'owner', 'owner')).token;
   const st = (await call('GET', '/state', undefined, op)).json.state;
   assert.ok(st.ownerReceipts.find((r) => r.id === 'RCP-1039'));
   assert.equal((await call('POST', '/operator/refunds', { recId: 'RCP-1039', amount: 999999999, reason: 'x' }, op)).status, 400);
@@ -123,10 +115,10 @@ test('refund workflow: request, owner approves, second decision refused', async 
 });
 
 test('shift closing computes expected figures server-side', async () => {
-  const op = (await login('operator', 'Qori', 'rad1234')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
   const r = await call('POST', '/operator/shift/close', { cashActual: 0, qrisActual: 0, snackCounts: {} }, op);
   assert.equal(r.status, 200);
-  const owner = (await login('owner', 'owner', 'owner1234')).token;
+  const owner = (await login('owner', 'owner', 'owner')).token;
   const mine = (await call('GET', '/state', undefined, owner)).json.state.ownerShifts[0];
   assert.equal(mine.by, 'Qori');
   assert.equal(mine.disc, -(mine.cashExpected + mine.qrisExpected));
@@ -134,7 +126,7 @@ test('shift closing computes expected figures server-side', async () => {
 });
 
 test('owner editors keep ids, validate, and rates create a notice', async () => {
-  const owner = (await login('owner', 'owner', 'owner1234')).token;
+  const owner = (await login('owner', 'owner', 'owner')).token;
   const st = (await call('GET', '/state', undefined, owner)).json.state;
   assert.equal(st.LIVE_ROOMS[0].weekend, undefined);
   const rows = st.LIVE_ROOMS.map((r) => ({ id: r.id, rate: r.rate }));
@@ -157,12 +149,12 @@ test('owner editors keep ids, validate, and rates create a notice', async () => 
   const ok = await call('PUT', '/owner/operators', { rows: [...ops, { name: 'Newbie', pass: 'secret12' }] }, owner);
   assert.equal(ok.status, 200);
   assert.ok((await login('operator', 'Newbie', 'secret12')).token);
-  assert.ok((await login('operator', 'Zeke', 'rad1234')).token);
+  assert.ok((await login('operator', 'Zeke', 'Zeke')).token);
 });
 
 test('members: cap, approve requests, public lookup', async () => {
-  const owner = (await login('owner', 'owner', 'owner1234')).token;
-  const op = (await login('operator', 'Zeke', 'rad1234')).token;
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const op = (await login('operator', 'Zeke', 'Zeke')).token;
   const st = (await call('GET', '/state', undefined, owner)).json.state;
   const m = st.ownerMembers[0];
   assert.equal((await call('PATCH', `/owner/members/${m.id}`, { name: m.name, phone: m.phone, points: 301 }, owner)).status, 400);
@@ -176,8 +168,8 @@ test('members: cap, approve requests, public lookup', async () => {
 });
 
 test('summary and csv export are owner only', async () => {
-  const owner = (await login('owner', 'owner', 'owner1234')).token;
-  const op = (await login('operator', 'Qori', 'rad1234')).token;
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
   assert.equal((await call('GET', '/owner/summary', undefined, op)).status, 403);
   const s = await call('GET', '/owner/summary?days=30', undefined, owner);
   assert.equal(s.status, 200);

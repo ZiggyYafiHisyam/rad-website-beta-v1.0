@@ -6,8 +6,8 @@
 import { S, HIST_DATES, PAGE_URLS, notify, goTo, staffDefaults } from './state';
 import demoData from '../demo/snapshot.json';
 
-/* Same origin in dev (Vite proxies /api). On Vercel, set VITE_API_URL to the
-   Railway backend (https://rad-api.up.railway.app) — it is baked in at build time. */
+/* Same origin: on Vercel the API is a function under /api on the site's own
+   domain, and locally Vite proxies /api. VITE_API_URL only for an API elsewhere. */
 const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 /* Demo fallback (bundled snapshot when no backend answers) is OFF unless the

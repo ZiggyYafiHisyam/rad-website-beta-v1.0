@@ -1,37 +1,38 @@
 /* Abuse control for the public endpoints (no OTP in launch 1):
-     rateLimit()  per-IP limits stored in SQLite, so a restart or redeploy does
-                  not reset them (the old in-memory limiter did)
+     rateLimit()  per-IP limits stored in the database, so a cold start or a
+                  redeploy does not reset them
      turnstile()  Cloudflare Turnstile check on the booking form, active as soon
                   as TURNSTILE_SECRET_KEY is set
    The per-phone cap on pending bookings lives in services/booking.js. */
 import { HttpError } from './util.js';
 
 let lastPrune = 0;
-function prune(db, now) {
+async function prune(db, now) {
   if (now - lastPrune < 10 * 60000) return;
   lastPrune = now;
-  db.prepare('DELETE FROM rate_hits WHERE ts < ?').run(now - 24 * 3600000);
+  await db.run('DELETE FROM rate_hits WHERE ts < ?', now - 24 * 3600000);
 }
 
 /* At most `max` hits per `windowMs` for one key (the caller's IP by default) */
 export function rateLimit(db, bucket, max, windowMs, message) {
-  const count = db.prepare('SELECT COUNT(*) c FROM rate_hits WHERE bucket=? AND key=? AND ts>=?');
-  const add = db.prepare('INSERT INTO rate_hits (bucket,key,ts) VALUES (?,?,?)');
-  return (req, res, next) => {
-    const now = Date.now();
-    const key = String(req.ip || 'unknown');
-    prune(db, now);
-    if (count.get(bucket, key, now - windowMs).c >= max) {
-      res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
-      return next(new HttpError(429, message || 'Too many requests — try again in a minute'));
-    }
-    add.run(bucket, key, now);
-    next();
+  return async (req, res, next) => {
+    try {
+      const now = Date.now();
+      const key = String(req.ip || 'unknown');
+      await prune(db, now);
+      const { c } = await db.get('SELECT COUNT(*) AS c FROM rate_hits WHERE bucket=? AND key=? AND ts>=?', bucket, key, now - windowMs);
+      if (c >= max) {
+        res.setHeader('Retry-After', String(Math.ceil(windowMs / 1000)));
+        return next(new HttpError(429, message || 'Too many requests — try again in a minute'));
+      }
+      await db.run('INSERT INTO rate_hits (bucket,key,ts) VALUES (?,?,?)', bucket, key, now);
+      next();
+    } catch (e) { next(e); }
   };
 }
 
-export function clearRate(db, bucket, req) {
-  db.prepare('DELETE FROM rate_hits WHERE bucket=? AND key=?').run(bucket, String(req.ip || 'unknown'));
+export async function clearRate(db, bucket, req) {
+  await db.run('DELETE FROM rate_hits WHERE bucket=? AND key=?', bucket, String(req.ip || 'unknown'));
 }
 
 /* ---------- Cloudflare Turnstile ---------- */

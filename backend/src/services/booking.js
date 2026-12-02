@@ -12,10 +12,10 @@ import {
 /* Kept for callers that still say quote(): same rule as priceFor */
 export const quote = priceFor;
 
-export function lookupMember(db, phone) {
-  const m = memberByPhone(db, phone);
+export async function lookupMember(db, phone) {
+  const m = await memberByPhone(db, phone);
   if (!m) throw notFound('Nomor ini belum terdaftar sebagai member.');
-  const ledger = db.prepare('SELECT ts,source,pts,dropped FROM member_ledger WHERE member_id=? ORDER BY id DESC LIMIT 6').all(m.id)
+  const ledger = (await db.all('SELECT ts,source,pts,dropped FROM member_ledger WHERE member_id=? ORDER BY id DESC LIMIT 6', m.id))
     .map((l) => ({ at: atLabel(l.ts), source: l.source, pts: l.pts, dropped: l.dropped }));
   return {
     name: m.name, phone: m.phone, points: m.points, joined: m.joined,
@@ -24,17 +24,18 @@ export function lookupMember(db, phone) {
 }
 
 /* How many bookings this WhatsApp number is still holding (pending) */
-export function pendingForPhone(db, phone) {
+export async function pendingForPhone(db, phone) {
   const d = digits(phone);
   if (!d) return 0;
-  return db.prepare("SELECT phone, member_phone FROM bookings WHERE status='pending'").all()
-    .filter((b) => digits(b.phone) === d || digits(b.member_phone) === d).length;
+  const r = await db.get(`SELECT COUNT(*) AS c FROM bookings WHERE status='pending' AND
+    (regexp_replace(COALESCE(phone,''), '[^0-9]', '', 'g') = ? OR regexp_replace(COALESCE(member_phone,''), '[^0-9]', '', 'g') = ?)`, d, d);
+  return r.c;
 }
 
-export function createBooking(db, body) {
-  releaseNoShows(db);
-  return db.transaction(() => {
-    const room = roomOrThrow(db, str(body.boxId, 'Room'));
+export async function createBooking(db, body) {
+  await releaseNoShows(db);
+  return db.tx(async (db) => {
+    const room = await roomOrThrow(db, str(body.boxId, 'Room'));
     if (room.maintenance) throw conflict(room.name + ' is under maintenance right now.');
 
     /* date: today up to BOOKING_DAYS_AHEAD days ahead (default today) */
@@ -45,7 +46,7 @@ export function createBooking(db, body) {
     const startIdx = int(body.startIdx, 'Start time', { min: 0, max: SLOT_COUNT - 1 });
     const endIdx = int(body.endIdx, 'End time', { min: startIdx, max: SLOT_COUNT - 1 });
     const hours = endIdx - startIdx + 1;
-    const taken = new Set(takenSlots(db, date)[room.id] || []);
+    const taken = new Set((await takenSlots(db, date))[room.id] || []);
     for (let i = startIdx; i <= endIdx; i++) {
       if (taken.has(i)) throw conflict('Jam ' + (OPEN_HOUR + i) + '.00 sudah tidak tersedia — pilih jam lain.');
     }
@@ -57,7 +58,7 @@ export function createBooking(db, body) {
 
     let member = null;
     if (body.memberPhone) {
-      member = memberByPhone(db, body.memberPhone);
+      member = await memberByPhone(db, body.memberPhone);
       if (!member) throw bad('Nomor member tidak ditemukan.');
       name = member.name; wa = member.phone;
     }
@@ -65,23 +66,23 @@ export function createBooking(db, body) {
     if (waDigits.length < 9 || waDigits.length > 15) throw bad('Nomor WhatsApp tidak valid.');
 
     /* abuse control: one number can only hold a couple of unpaid bookings */
-    if (pendingForPhone(db, wa) >= MAX_PENDING_PER_PHONE) {
+    if ((await pendingForPhone(db, wa)) >= MAX_PENDING_PER_PHONE) {
       throw conflict('Nomor ini sudah punya ' + MAX_PENDING_PER_PHONE + ' booking aktif. Selesaikan atau batalkan dulu lewat operator.');
     }
 
     /* add-ons: validated against fit + free units, held on the booking until it starts */
     const lines = [];
     let addonTotal = 0;
-    arr(body.addons || [], 'add-ons', { max: 20 }).forEach((l) => {
+    for (const l of arr(body.addons || [], 'add-ons', { max: 20 })) {
       const q = int(l.qty, 'Add-on quantity', { min: 0, max: 20 });
-      if (!q) return;
-      const a = db.prepare('SELECT * FROM addons WHERE id=?').get(int(l.id, 'add-on'));
+      if (!q) continue;
+      const a = await db.get('SELECT * FROM addons WHERE id=?', int(l.id, 'add-on'));
       if (!a) throw notFound('Unknown add-on');
       if (!addonFits(a, room)) throw conflict(a.name + ' tidak tersedia untuk ' + room.name);
       if (q > addonFree(a)) throw conflict('Stok ' + a.name + ' tinggal ' + addonFree(a));
       lines.push({ id: a.id, name: a.name, qty: q, price: a.price });
       addonTotal += q * a.price;
-    });
+    }
 
     const roomAmt = priceFor(room.rate, hours);
     const total = roomAmt + addonTotal;
@@ -89,25 +90,25 @@ export function createBooking(db, body) {
     const startHour = OPEN_HOUR + startIdx;
     const start = slotTs(date, startHour);
     /* booking code carries the PLAY date; the daily number counts that date's bookings */
-    const seq = db.prepare('SELECT COUNT(*) c FROM bookings WHERE date=?').get(date).c + 1;
+    const seq = (await db.get('SELECT COUNT(*) AS c FROM bookings WHERE date=?', date)).c + 1;
     const roomNo = String(room.sort + 1).padStart(2, '0');
     const code = (method === 'QRIS' ? 'QRIS' : 'CASH') + roomNo + '-' + fmtCompact(start) + '-' + String(seq).padStart(3, '0');
     const time = startHour + ':00';
 
-    db.prepare(`INSERT INTO bookings
+    const row = await db.get(`INSERT INTO bookings
       (code,box_id,room,cust,phone,time,hours,method,member_phone,note,addons,total,date,status,ts,slot_ts)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`).run(
-      code, room.id, room.name, name, wa, time, hours, method === 'QRIS' ? 'QRIS' : 'Cash',
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?) RETURNING *`,
+    code, room.id, room.name, name, wa, time, hours, method === 'QRIS' ? 'QRIS' : 'Cash',
       member ? member.phone : null, note, JSON.stringify(lines), total, date, now, start);
 
-    const would = member ? pointsFor(db, roomAmt) : 0;
+    const would = member ? await pointsFor(db, roomAmt) : 0;
     const earn = member ? Math.min(would, Math.max(0, MEMBER_POINT_CAP - member.points)) : 0;
     return {
-      ...bookingOut(db.prepare('SELECT * FROM bookings WHERE code=?').get(code)),
+      ...bookingOut(row),
       wa,   // the customer who just typed it sees it in full; reloads get it masked
       member: member ? member.name + ' · ' + (earn ? '+' + earn + ' poin (pending)' : 'poin penuh') : null
     };
-  })();
+  });
 }
 
 /* 0812-3456-7890 -> 0812-****-7890: booking codes are guessable, so the public
@@ -142,9 +143,9 @@ function bookingOut(b) {
   };
 }
 
-export function getBooking(db, code) {
-  releaseNoShows(db);
-  const b = db.prepare('SELECT * FROM bookings WHERE code=?').get(String(code));
+export async function getBooking(db, code) {
+  await releaseNoShows(db);
+  const b = await db.get('SELECT * FROM bookings WHERE code=?', String(code));
   if (!b) throw notFound('Booking not found');
   return bookingOut(b);
 }

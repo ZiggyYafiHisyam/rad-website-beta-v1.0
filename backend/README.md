@@ -1,41 +1,31 @@
 # RAD PlayStation — backend
 
-Express + SQLite (better-sqlite3). One process serves the JSON API and, once the
-frontend is built, the site itself.
+Express 5 API on Postgres (Neon), via `pg`. In production it runs on Vercel as one serverless function
+(`/api/index.mjs` at the repo root) on the same domain as the site; see the root README for deploying.
 
 ## Run it
 
-```powershell
-# terminal 1 — API on :3001 (creates data/rad.sqlite and seeds demo data on first run)
-cd backend
+```sh
+export DATABASE_URL=postgres://…   # a Neon branch or a local Postgres (required)
 npm install
-npm run dev
-
-# terminal 2 — UI on :5173 (Vite proxies /api to :3001)
-cd frontend
-npm install
-npm run dev
+npm run dev                         # API on :3001; run the frontend's `npm run dev` beside it
 ```
 
-Or from the repo root: `npm run install:all` once, then `npm run dev`.
+The first request creates the tables and seeds an empty shop (`src/db.js`). `npm run seed:reset` wipes the database
+at `DATABASE_URL` and seeds it again.
 
-This server is the **API only**. In production the site is a static build on Vercel and calls this API at
-`VITE_API_URL`; Railway builds `backend/Dockerfile` (see the root README for the full deploy guide).
+## Data and concurrency
 
-Needs Node 20.19+ (the image uses Node 22).
+- Schema: `src/db.js` (`CREATE TABLE IF NOT EXISTS`, run on the first request after a cold start).
+- Every write runs in one transaction that holds a single Postgres advisory lock, so writes run one at a time across all
+  serverless instances: two customers can never get the same slot, and receipt / refund / shift numbers never collide.
+- Timestamps are epoch milliseconds (`BIGINT`), money is whole rupiah (`INTEGER`).
 
 ## Sign-in
 
-Outside production the first run seeds demo accounts:
-
-| Role | Name | Password |
-|---|---|---|
-| Operator | Zeke / Qori / Mutya | `rad1234` |
-| Owner | `owner` | `owner1234` |
-
-In production (`NODE_ENV=production`) the first run **requires** `SEED_OPERATOR_PASSWORD` and `SEED_OWNER_PASSWORD`
-(8+ chars) and seeds no demo history (members, receipts…) unless `SEED_DEMO=1`. Change passwords later from
-**Owner → Operators** and `POST /api/owner/password`. `npm run seed:reset` wipes the local database and re-seeds it.
+The first run seeds `Zeke`, `Qori`, `Mutya` (operators) and `owner` (owner). **Each password equals the name**, unless
+`SEED_OPERATOR_PASSWORD` / `SEED_OWNER_PASSWORD` are set. Operator passwords are changed under **Owner → Operators** (min 4
+characters); the owner password with `POST /api/owner/password`.
 
 ## Environment
 
@@ -43,20 +33,18 @@ All of them are listed with explanations in [`.env.example`](.env.example).
 
 | Variable | Default | |
 |---|---|---|
-| `NODE_ENV` | — | `production` turns on the startup guards below |
-| `PORT` | `3001` | Railway sets it |
-| `RAD_DB` | `backend/data/rad.sqlite` (`/data/rad.sqlite` in the image) | database file, on the Railway volume |
-| `AUTH_SECRET` | generated, stored in the DB | token signing key. **Required (32+ chars) in production** |
-| `SEED_OPERATOR_PASSWORD` / `SEED_OWNER_PASSWORD` | demo passwords | first-run passwords. **Required in production** |
-| `SEED_DEMO` | on outside production | `1` = seed demo history (staging) |
-| `CORS_ORIGIN` | — | the Vercel site's origin(s), comma-separated |
-| `TRUST_PROXY` | unset | `1` behind Railway so rate limits see real IPs |
+| `DATABASE_URL` | — | **required**: Neon pooled connection string (`POSTGRES_URL` also accepted) |
+| `AUTH_SECRET` | generated, stored in the DB | token signing key |
+| `SEED_OPERATOR_PASSWORD` / `SEED_OWNER_PASSWORD` | the account name | first-run passwords |
+| `SEED_OPENING_CASH` | `0` | drawer float for the first shift |
+| `SEED_DEMO` | off | `1` = also seed sample history (used by the tests only) |
 | `TURNSTILE_SECRET_KEY` | unset | turns on the captcha check for `POST /api/public/bookings` |
 | `SHOP_TZ` | `Asia/Jakarta` | timezone for "today", receipts and slots |
 | `BOOKING_DAYS_AHEAD` | `7` | customers book today … today + N days |
 | `NO_SHOW_GRACE_MIN` | `15` | a pending booking is released this long after its start time |
 | `MAX_PENDING_PER_PHONE` | `2` | pending bookings one WhatsApp number may hold |
-| `LITESTREAM_BUCKET` … | unset | off-site backups (see `litestream.yml`, `scripts/start.sh`) |
+| `PG_POOL_MAX` | `5` | connections per instance |
+| `PORT`, `CORS_ORIGIN`, `TRUST_PROXY` | | only for running as a standalone server |
 
 ## Booking rules
 
@@ -65,10 +53,10 @@ All of them are listed with explanations in [`.env.example`](.env.example).
   counter checkout and the operator's preview all use it. There are no weekend rates.
 - **Dates**: today up to `BOOKING_DAYS_AHEAD` days ahead. Slots are per date; today also blocks past hours and running
   sessions. A future booking appears under *Upcoming bookings* for the operator and can only be started on its day.
-- **No-show release**: `pending` → `expired` once `NO_SHOW_GRACE_MIN` has passed since the slot started. Runs every minute
-  and before every snapshot/booking, and writes a *No-show release* entry to the owner's audit log.
+- **No-show release**: `pending` → `expired` once `NO_SHOW_GRACE_MIN` has passed since the slot started. Runs before every snapshot/booking
+  (and every minute when run as a standalone server), and writes a *No-show release* entry to the owner's audit log.
 - **Abuse control (no OTP)**: Cloudflare Turnstile on the booking form, max `MAX_PENDING_PER_PHONE` pending bookings per
-  number, and per-IP rate limits stored in SQLite (they survive restarts).
+  number, and per-IP rate limits stored in the database (they survive cold starts and redeploys).
 - **Privacy**: the public booking lookup masks the phone number and surname (booking codes are guessable).
 
 ## Backups
@@ -82,7 +70,7 @@ inside the container) restores into a scratch file and checks it.
 Every write answers `{ data, state }`; `state` is the caller's fresh snapshot (the shape of the frontend's `S` object).
 Send `Authorization: Bearer <token>` from `POST /api/auth/login`. Errors are `{ "error": "message" }`.
 
-**Health** — `GET /api/health` (Railway health check)
+**Health** — `GET /api/health` (answers only when the database does)
 
 **Public** — `GET /api/state` · `POST /api/public/member-lookup` · `POST /api/public/bookings` · `GET /api/public/bookings/:code` · `POST /api/public/feedback`
 
@@ -102,7 +90,8 @@ awarded/deducted server-side (cap 300), and shift-closing expectations come from
 
 ## Tests
 
-`npm test` — end-to-end API tests against an in-memory database.
+`npm test` runs the API tests against a real Postgres, wiping and re-seeding `TEST_DATABASE_URL`
+(default `postgres://postgres:postgres@127.0.0.1:5432/rad_test`). Never point it at production.
 
 ## Not covered yet
 

@@ -4,71 +4,68 @@ RAD Playstation online web: customer booking, operator console, owner console.
 
 | Folder | What | Deployed to |
 |---|---|---|
-| `frontend/` | React + Vite app, the only frontend | **Vercel** (static build), configured by `vercel.json` |
-| `backend/` | Express + SQLite API | **Railway** (Docker + persistent volume + Litestream backups), configured by `railway.json` and `backend/Dockerfile` |
-| `docs/archive/` | the original single-file HTML prototype, for reference only (not built or served) | none |
+| `frontend/` | React + Vite app | **Vercel**, as the static site |
+| `backend/` | Express API on Postgres | **Vercel**, as one serverless function (`api/index.mjs`) on the same domain |
+| `api/index.mjs` | Vercel's entry point: hands every `/api/*` request to the Express app | |
+| Database | Postgres | **Neon** |
+| `docs/archive/` | the original single-file HTML prototype, for reference only | none |
 
-Local dev: `npm run install:all` once, then `npm run dev` starts the API (:3001) and the UI (:5173). Vite proxies `/api`, so no env vars are needed locally. Run tests with `npm test`.
+Everything (site and API) is one Vercel project on one domain, so there is no CORS or API URL to configure.
 
----
+## Deploy (Vercel + Neon)
 
-## Deploy
+1. **Neon**: create a project and pick the region **AWS Asia Pacific (Singapore)**, since the functions run in Vercel's Singapore region (`sin1`).
+   On the project dashboard, click **Connect**, turn **Connection pooling** on, and copy the connection string
+   (`postgresql://…-pooler….neon.tech/neondb?sslmode=require`).
+   Alternatively, Vercel → Storage → *Neon* adds a database and sets the variable for you.
+2. **Vercel** → Project → Settings → Environment Variables:
 
-What you need: a GitHub repo (this one), a Railway account, a Vercel account, Cloudflare (free) for Turnstile and R2.
+   | Variable | Value | |
+   |---|---|---|
+   | `DATABASE_URL` | the Neon pooled connection string | **required** (`POSTGRES_URL` from the Vercel–Neon integration also works) |
+   | `AUTH_SECRET` | 64 random hex chars | optional: without it a key is generated once and kept in the database |
+   | `TURNSTILE_SECRET_KEY` + `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile keys | optional captcha on the booking form |
+   | `VITE_SHOP_WHATSAPP`, `VITE_SHOP_ADDRESS`, `VITE_SHOP_NEWS`, `VITE_QRIS_IMAGE_URL`, `VITE_QRIS_MERCHANT` | see `frontend/.env.example` | optional |
 
-### 1. Railway: API + database
+   Leave `VITE_API_URL` **empty** and `VITE_DEMO_FALLBACK` unset/`false`.
+3. **Redeploy.** The first request creates the tables and seeds the shop: the eight TVs/rooms and the staff accounts.
+   No other data is seeded; snacks, add-ons, rewards, members and the rest are entered in the app.
 
-1. **New Project → Deploy from GitHub repo**, pick this repo and the branch to deploy (`beta` for staging).
-   Leave **Root Directory empty**. `railway.json` tells Railway to build `backend/Dockerfile`, health-check `/api/health`, run one replica and restart on failure.
-2. **Add a volume** (service → Settings → Volumes), mount path **`/data`**. SQLite lives at `/data/rad.sqlite`.
-3. **Region**: Settings → Region → Southeast Asia (Singapore).
-4. **Variables**: paste [`backend/.env.example`](backend/.env.example) and fill in:
-   - `AUTH_SECRET`: 32+ random chars (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
-   - `SEED_OPERATOR_PASSWORD`, `SEED_OWNER_PASSWORD`: 8+ chars, used once when the database is created
-   - `CORS_ORIGIN`: your Vercel URL, e.g. `https://rad-playstation.vercel.app` (add the custom domain later, comma-separated)
-   - `TRUST_PROXY=1`
-   - `TURNSTILE_SECRET_KEY` (step 3)
-   - `LITESTREAM_*` (step 4)
-5. **Networking → Generate Domain** (or add your custom API domain). Copy the URL for Vercel.
+Check it: `https://<your-site>/api/health` → `{"ok":true,…}`.
 
-In production the server **refuses to start** without `AUTH_SECRET` or with the public demo passwords, and it never seeds demo data unless `SEED_DEMO=1`.
+### Sign-in (prototype testing)
 
-### 2. Vercel: the site
+Every password is the same as the name. **Change them before real customers use the site**: operator passwords under Owner → Operators; the owner password through `POST /api/owner/password` (no screen for it yet), or by setting `SEED_OWNER_PASSWORD` before the database is first created.
 
-1. **Add New → Project**, import this repo. Leave **Root Directory as the repo root**. `vercel.json` installs and builds `frontend/` and serves `frontend/dist`.
-2. **Environment Variables**: see [`frontend/.env.example`](frontend/.env.example):
-   - `VITE_API_URL` = the Railway URL from step 1.5 (no trailing slash)
-   - `VITE_TURNSTILE_SITE_KEY` (step 3)
-   - optional: `VITE_SHOP_WHATSAPP`, `VITE_SHOP_ADDRESS`, `VITE_SHOP_NEWS`, `VITE_QRIS_IMAGE_URL`
-3. **QRIS image**: put the shop's static QRIS at `frontend/public/qris.png`, or point `VITE_QRIS_IMAGE_URL` at a hosted copy. Until then the QRIS page tells customers to pay at the counter.
-4. Deploy. Vercel builds production from `main` and a preview URL for every other branch (`beta` included). Env vars can be scoped per environment: give **Preview** the staging Railway URL and **Production** the live one.
+| Role | URL | Name | Password |
+|---|---|---|---|
+| Operator | `/admin` | `Zeke` / `Qori` / `Mutya` | `Zeke` / `Qori` / `Mutya` |
+| Owner | `/owner` | `owner` | `owner` |
 
-> The live site on `main` keeps its current demo setup until `beta` is merged. After merging, Production **must** have `VITE_API_URL` set. The demo fallback is off by default, so a site without an API shows "Can't reach the server" instead of fake data (`VITE_DEMO_FALLBACK=true` brings the demo back for design previews only).
+Names are matched case-insensitively; passwords are case-sensitive.
 
-### 3. Cloudflare Turnstile (captcha on the booking form)
+### Starting over
 
-Cloudflare dashboard → Turnstile → **Add site** → add the Vercel domain(s) → Managed mode.
-Site key → Vercel `VITE_TURNSTILE_SITE_KEY`. Secret key → Railway `TURNSTILE_SECRET_KEY`.
+The database keeps everything between deploys. To wipe it back to the empty starting state, either reset the branch in Neon's console, or
+run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your computer.
 
-### 4. Backups: Cloudflare R2 + Litestream
+## Local development
 
-1. R2 → **Create bucket** (e.g. `rad-backup`).
-2. R2 → **Manage API tokens** → Create token with *Object Read & Write* on that bucket.
-3. Railway variables: `LITESTREAM_BUCKET=rad-backup`, `LITESTREAM_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY`.
-4. Redeploy. Logs should show `Backups: Litestream -> s3://rad-backup/rad.sqlite`. Every change streams to R2 within about a second, with 30 days of history.
-5. **Restore drill before the first real booking**: `railway ssh` into the service, then `sh scripts/restore-test.sh`. It restores into a scratch file and checks integrity and row counts. If the volume is ever lost, the next start restores the newest backup automatically.
+Needs Node 20.19+ and a Postgres database: a free Neon *branch* (recommended, so tests never touch production) or a local Postgres.
 
-### 5. Custom domain, monitoring
+```sh
+npm run install:all
+export DATABASE_URL=postgres://…      # Windows PowerShell: $env:DATABASE_URL="postgres://…"
+npm run dev                           # API on :3001, UI on :5173 (Vite proxies /api)
+```
 
-- Vercel → Domains (site, e.g. `radplaystation.id`), Railway → Networking → Custom Domain (API, e.g. `api.radplaystation.id`). HTTPS is automatic on both. Update `CORS_ORIGIN` and `VITE_API_URL`, then redeploy Vercel.
-- Uptime: point UptimeRobot / Better Stack at `https://<api>/api/health`.
+Tests (`npm test`) wipe and re-seed `TEST_DATABASE_URL` (default: local `postgres://postgres:postgres@127.0.0.1:5432/rad_test`).
+**Never point it at the production database.**
 
-### Go-live checklist
+## Go-live checklist
 
-- [ ] `npm test` passes
-- [ ] Railway logs show no `[warn]` lines (CORS, TRUST_PROXY, Turnstile, Litestream)
-- [ ] Owner and operator passwords changed in the app after first sign-in
+- [ ] `/api/health` answers `ok`
+- [ ] All four accounts sign in; passwords changed in the app before real use
 - [ ] QRIS image + exact amount verified on a real test booking
 - [ ] A test booking left unattended is released 15 min after its start time
-- [ ] `scripts/restore-test.sh` passed
-- [ ] Outage plan agreed with the owner: if the site is down, the counter uses the offline edition (Track B)
+- [ ] Neon: point-in-time restore is on (default history window on the free plan is short, so consider upgrading for longer backups)

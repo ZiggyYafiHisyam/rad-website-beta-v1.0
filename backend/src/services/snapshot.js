@@ -4,7 +4,6 @@
      public   – rooms, rates, add-ons, rewards, which slots are taken
      operator – + billing, stock, members, today's receipts, refunds, notices
      owner    – + full history, audit log, live feed, feedback, shifts */
-import { getSetting } from '../db.js';
 import {
   atLabel, fmtClock, fmtDate, fmtDay, lastDates, parts, todayStr, bookingDates, shortIdLabel,
   OPEN_HOUR, SLOT_COUNT, BOOKING_DAYS_AHEAD, NO_SHOW_GRACE_MIN, TZ
@@ -15,9 +14,8 @@ import { releaseNoShows } from './noshow.js';
 const HISTORY_DAYS = 45;
 
 /* ---------- running sessions ---------- */
-export function sessionView(db, s, now = Date.now()) {
-  const log = db.prepare('SELECT ts,text FROM session_log WHERE box_id=? ORDER BY id').all(s.box_id)
-    .map((l) => ({ t: fmtClock(l.ts), text: l.text }));
+export function sessionView(s, logRows, now = Date.now()) {
+  const log = (logRows || []).map((l) => ({ t: fmtClock(l.ts), text: l.text }));
   const base = {
     running: true, mode: s.mode, customer: s.customer, rate: s.rate,
     startedAt: new Date(s.started_at).toISOString(), method: s.method || undefined,
@@ -35,6 +33,12 @@ export function sessionElapsed(s, now = Date.now()) {
   if (s.mode === 'personal') return s.elapsed_base + (s.paused || !s.resumed_at ? 0 : (now - s.resumed_at) / 1000);
   return Math.min(s.total_sec, (now - s.started_at) / 1000);
 }
+
+const groupBy = (rows, key) => {
+  const out = {};
+  rows.forEach((r) => { (out[r[key]] = out[r[key]] || []).push(r); });
+  return out;
+};
 
 /* ---------- row -> frontend shape ---------- */
 const room = (r) => ({ id: r.id, name: r.name, rate: r.rate, type: r.type, console: r.console, amen: r.amenities });
@@ -84,31 +88,33 @@ const booking = (b) => ({
 });
 
 /* ---------- which one-hour slots (10.00 … 23.00) are taken on a date ----------
-   Today also blocks hours already gone and units with a running session. */
-export function takenSlots(db, date = todayStr()) {
+   Today also blocks hours already gone and units with a running session.
+   `pre` lets a caller that already loaded rooms / bookings / sessions skip the queries. */
+export async function takenSlots(db, date = todayStr(), pre = null) {
+  const rooms = pre ? pre.rooms : await db.all('SELECT id FROM rooms');
+  const bookings = pre ? pre.bookings.filter((b) => b.date === date)
+    : await db.all("SELECT box_id,time,hours,date FROM bookings WHERE date=? AND status='pending'", date);
+  const isToday = date === todayStr();
+  const sessions = !isToday ? [] : (pre ? pre.sessions : await db.all('SELECT * FROM sessions'));
+
   const out = {};
-  const rooms = db.prepare('SELECT id FROM rooms').all();
   rooms.forEach((r) => { out[r.id] = new Set(); });
   const lastHour = OPEN_HOUR + SLOT_COUNT - 1;
   const mark = (id, fromHour, toHourExclusive) => {
     for (let h = fromHour; h < toHourExclusive; h++) if (h >= OPEN_HOUR && h <= lastHour && out[id]) out[id].add(h - OPEN_HOUR);
   };
-  const isToday = date === todayStr();
   if (isToday) {
     const hourNow = +fmtClock(Date.now()).slice(0, 2);
     rooms.forEach((r) => mark(r.id, OPEN_HOUR, hourNow)); // hours already gone
   }
-  db.prepare("SELECT box_id,time,hours FROM bookings WHERE date=? AND status='pending'").all(date)
-    .forEach((b) => { const h = +b.time.split(':')[0]; mark(b.box_id, h, h + b.hours); });
-  if (isToday) {
-    db.prepare('SELECT * FROM sessions').all().forEach((s) => {
-      const startH = parts(s.started_at).h;
-      const endTs = s.mode === 'fixed' ? s.started_at + s.total_sec * 1000 : Date.now();
-      const q = parts(endTs);
-      const endH = q.h + (q.min > 0 ? 1 : 0);
-      mark(s.box_id, startH, Math.max(endH, startH + 1));
-    });
-  }
+  bookings.forEach((b) => { const h = +b.time.split(':')[0]; mark(b.box_id, h, h + b.hours); });
+  sessions.forEach((s) => {
+    const startH = parts(s.started_at).h;
+    const endTs = s.mode === 'fixed' ? s.started_at + s.total_sec * 1000 : Date.now();
+    const q = parts(endTs);
+    const endH = q.h + (q.min > 0 ? 1 : 0);
+    mark(s.box_id, startH, Math.max(endH, startH + 1));
+  });
   const res = {};
   Object.keys(out).forEach((k) => { res[k] = [...out[k]].sort((a, b) => a - b); });
   return res;
@@ -117,13 +123,13 @@ export function takenSlots(db, date = todayStr()) {
 /* ---------- what the customer home shows per unit, right now ----------
    maintenance · inuse (session running) · booked (a booking holds this hour)
    · available; `next` is the next booked start time today, if any. */
-function roomStatus(db) {
+function roomStatus(rooms, sessions, pending) {
   const now = Date.now();
   const hourNow = +fmtClock(now).slice(0, 2);
-  const running = new Set(db.prepare('SELECT box_id FROM sessions').all().map((r) => r.box_id));
-  const today = db.prepare("SELECT box_id,time,hours FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts").all(todayStr());
+  const running = new Set(sessions.map((r) => r.box_id));
+  const today = pending.filter((b) => b.date === todayStr()).sort((a, b) => a.slot_ts - b.slot_ts);
   const out = {};
-  db.prepare('SELECT id,maintenance FROM rooms').all().forEach((r) => {
+  rooms.forEach((r) => {
     const mine = today.filter((b) => b.box_id === r.id);
     const holding = mine.some((b) => { const h = +b.time.split(':')[0]; return hourNow >= h && hourNow < h + b.hours; });
     const later = mine.find((b) => +b.time.split(':')[0] > hourNow);
@@ -136,84 +142,115 @@ function roomStatus(db) {
 }
 
 /* ---------- public ---------- */
-export function publicState(db) {
-  releaseNoShows(db);
-  const maintenance = {};
+export async function publicState(db, pre = null) {
+  await releaseNoShows(db);
   const dates = bookingDates();
+  const [rooms, sessions, pending, addons, rewards, operators, settings] = await Promise.all([
+    db.all('SELECT * FROM rooms ORDER BY sort'),
+    pre ? pre.sessions : db.all('SELECT * FROM sessions'),
+    db.all("SELECT box_id,time,hours,date,slot_ts FROM bookings WHERE status='pending' AND date = ANY(?)", dates),
+    db.all('SELECT * FROM addons ORDER BY sort,id'),
+    db.all('SELECT name,cost FROM rewards ORDER BY cost,id'),
+    db.all("SELECT name FROM users WHERE role='operator' ORDER BY id"),
+    db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')")
+  ]);
+  const set = {};
+  settings.forEach((r) => { set[r.key] = r.value; });
   const slotsByDate = {};
-  dates.forEach((d) => { slotsByDate[d] = takenSlots(db, d); });
-  db.prepare('SELECT id,maintenance FROM rooms').all().forEach((r) => { maintenance[r.id] = !!r.maintenance; });
+  for (const d of dates) slotsByDate[d] = await takenSlots(db, d, { rooms, bookings: pending, sessions });
+  const maintenance = {};
+  rooms.forEach((r) => { maintenance[r.id] = !!r.maintenance; });
   return {
     today: todayStr(),
     HIST_DATES: lastDates(5),
-    POINT_BLOCK_PTS: +getSetting(db, 'point_block_pts'),
-    POINT_BLOCK_RP: +getSetting(db, 'point_block_rp'),
-    LIVE_ROOMS: db.prepare('SELECT * FROM rooms ORDER BY sort').all().map(room),
-    addOns: db.prepare('SELECT * FROM addons ORDER BY sort,id').all().map(addon),
-    rewardCatalog: db.prepare('SELECT name,cost FROM rewards ORDER BY cost,id').all(),
+    POINT_BLOCK_PTS: +set.point_block_pts,
+    POINT_BLOCK_RP: +set.point_block_rp,
+    LIVE_ROOMS: rooms.map(room),
+    addOns: addons.map(addon),
+    rewardCatalog: rewards,
     roomMaintenance: maintenance,
-    roomStatus: roomStatus(db),
+    roomStatus: roomStatus(rooms, sessions, pending),
     slotsTaken: slotsByDate[dates[0]],
     slotsByDate,
     bookingDates: dates.map((d, i) => ({ date: d, label: i === 0 ? 'Hari ini' : (i === 1 ? 'Besok' : shortIdLabel(d)) })),
     bookingRules: { daysAhead: BOOKING_DAYS_AHEAD, graceMin: NO_SHOW_GRACE_MIN, openHour: OPEN_HOUR, slotCount: SLOT_COUNT, tz: TZ },
-    operatorNames: db.prepare("SELECT name FROM users WHERE role='operator' ORDER BY id").all().map((u) => u.name)
+    operatorNames: operators.map((u) => u.name)
   };
 }
 
 /* ---------- staff ---------- */
-function staffState(db, user) {
+async function staffState(db, user) {
   const today = todayStr();
-  const sessions = {}, charges = {};
   const now = Date.now();
-  db.prepare('SELECT * FROM sessions').all().forEach((s) => {
-    sessions[s.box_id] = sessionView(db, s, now);
-    charges[s.box_id] = db.prepare('SELECT kind,name,qty,price FROM session_charges WHERE box_id=? ORDER BY id').all(s.box_id);
-  });
-  const members = db.prepare('SELECT * FROM members ORDER BY id').all().map((m) => ({
-    id: m.id, name: m.name, phone: m.phone, points: m.points, joined: m.joined,
-    ledger: db.prepare('SELECT ts,source,pts,dropped FROM member_ledger WHERE member_id=? ORDER BY id DESC').all(m.id)
-      .map((l) => ({ at: atLabel(l.ts), source: l.source, pts: l.pts, dropped: l.dropped }))
-  }));
-  const since = Date.now() - HISTORY_DAYS * 86400000;
+  const since = now - HISTORY_DAYS * 86400000;
   const owner = user.role === 'owner';
   const dateFilter = owner ? 'ts >= ?' : 'date = ?';
   const dateArg = owner ? since : today;
 
+  const sessions = await db.all('SELECT * FROM sessions');
+  const q = await Promise.all([
+    publicState(db, { sessions }),
+    db.all('SELECT box_id,ts,text FROM session_log WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
+    db.all('SELECT box_id,kind,name,qty,price FROM session_charges WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
+    db.all('SELECT * FROM members ORDER BY id'),
+    db.all('SELECT member_id,ts,source,pts,dropped FROM member_ledger ORDER BY id DESC'),
+    db.all("SELECT id,name FROM users WHERE role='operator' ORDER BY id"),
+    db.all('SELECT * FROM snacks ORDER BY sort,id'),
+    db.all("SELECT * FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts,id", today),
+    db.all("SELECT * FROM bookings WHERE status='pending' AND date<>? AND slot_ts>? ORDER BY slot_ts,id LIMIT 200", today, now),
+    db.all('SELECT * FROM member_requests ORDER BY id'),
+    db.all('SELECT * FROM notices ORDER BY id DESC LIMIT 50'),
+    db.all(`SELECT * FROM receipts WHERE ${dateFilter} ORDER BY seq DESC`, dateArg),
+    db.all(`SELECT * FROM refunds WHERE ${dateFilter} OR status='pending' ORDER BY seq DESC`, dateArg),
+    db.all("SELECT key,value FROM settings WHERE key IN ('close_seed_cash','close_seed_qris')")
+  ]);
+  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds] = q;
+
+  const logBy = groupBy(logs, 'box_id'), chargeBy = groupBy(chargeRows, 'box_id'), ledgerBy = groupBy(ledgerRows, 'member_id');
+  const billing = {}, charges = {};
+  sessions.forEach((s) => {
+    billing[s.box_id] = sessionView(s, logBy[s.box_id], now);
+    charges[s.box_id] = (chargeBy[s.box_id] || []).map((c) => ({ kind: c.kind, name: c.name, qty: c.qty, price: c.price }));
+  });
+  const seed = {};
+  seeds.forEach((r) => { seed[r.key] = r.value; });
+
   const state = {
-    ...publicState(db),
+    ...pub,
     activeOperator: user.name,
     role: user.role,
-    ownerOperators: db.prepare("SELECT id,name FROM users WHERE role='operator' ORDER BY id").all()
-      .map((u) => ({ id: u.id, name: u.name, pass: '••••••' })),
-    snackStock: db.prepare('SELECT * FROM snacks ORDER BY sort,id').all()
-      .map((s) => ({ id: s.id, name: s.name, qty: s.qty, cost: s.cost, price: s.price, low: s.low, code: s.code })),
-    billingState: sessions,
+    ownerOperators: ops.map((u) => ({ id: u.id, name: u.name, pass: '••••••' })),
+    snackStock: snacks.map((s) => ({ id: s.id, name: s.name, qty: s.qty, cost: s.cost, price: s.price, low: s.low, code: s.code })),
+    billingState: billing,
     sessionCharges: charges,
-    todayBookings: db.prepare("SELECT * FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts,id").all(today).map(booking),
+    todayBookings: todayB.map(booking),
     /* booked for a later day: visible so the counter can plan, startable only on the day */
-    upcomingBookings: db.prepare("SELECT * FROM bookings WHERE status='pending' AND date<>? AND slot_ts>? ORDER BY slot_ts,id LIMIT 200")
-      .all(today, Date.now()).map(booking),
-    ownerMembers: members,
-    memberRequests: db.prepare('SELECT * FROM member_requests ORDER BY id').all()
-      .map((r) => ({ id: r.id, name: r.name, phone: r.phone, by: r.by, at: atLabel(r.ts, ' ') })),
-    ownerNotices: db.prepare('SELECT * FROM notices ORDER BY id DESC LIMIT 50').all()
-      .map((n) => ({ id: n.id, title: n.title, body: n.body, to: n.to_who, at: atLabel(n.ts), unread: !!n.unread })),
-    ownerReceipts: db.prepare(`SELECT * FROM receipts WHERE ${dateFilter} ORDER BY seq DESC`).all(dateArg).map(receipt),
-    refunds: db.prepare(`SELECT * FROM refunds WHERE ${dateFilter} OR status='pending' ORDER BY seq DESC`).all(dateArg).map(refund),
-    closeSeed: { cash: +getSetting(db, 'close_seed_cash'), qris: +getSetting(db, 'close_seed_qris') }
+    upcomingBookings: upcoming.map(booking),
+    ownerMembers: memberRows.map((m) => ({
+      id: m.id, name: m.name, phone: m.phone, points: m.points, joined: m.joined,
+      ledger: (ledgerBy[m.id] || []).map((l) => ({ at: atLabel(l.ts), source: l.source, pts: l.pts, dropped: l.dropped }))
+    })),
+    memberRequests: reqs.map((r) => ({ id: r.id, name: r.name, phone: r.phone, by: r.by, at: atLabel(r.ts, ' ') })),
+    ownerNotices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, to: n.to_who, at: atLabel(n.ts), unread: !!n.unread })),
+    ownerReceipts: receipts.map(receipt),
+    refunds: refundRows.map(refund),
+    closeSeed: { cash: +(seed.close_seed_cash || 0), qris: +(seed.close_seed_qris || 0) }
   };
 
   if (owner) {
-    state.ownerShifts = db.prepare('SELECT * FROM shifts WHERE ts >= ? ORDER BY seq DESC').all(since).map(shift);
-    state.auditLog = db.prepare('SELECT * FROM audit_log WHERE ts >= ? ORDER BY id DESC LIMIT 1000').all(since).map(auditRow);
-    state.liveTxns = db.prepare('SELECT * FROM live_txns WHERE date=? ORDER BY id DESC LIMIT 200').all(today)
-      .map((t) => ({ t: fmtClock(t.ts), room: t.room, cust: t.cust, detail: t.detail, amt: t.amt, method: t.method, by: t.by }));
-    const collected = db.prepare('SELECT COALESCE(SUM(total),0) s FROM receipts WHERE date=?').get(today).s
-      - db.prepare("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE status='approved' AND date=?").get(today).s;
-    state.liveCollectedToday = collected;
-    state.ownerFeedbacks = db.prepare('SELECT * FROM feedbacks WHERE done=0 ORDER BY id DESC').all()
-      .map((f) => ({ id: f.id, date: fmtDay(f.ts), text: f.text, pinned: !!f.pinned }));
+    const [shifts, audits, txns, recSum, refSum, feedbacks] = await Promise.all([
+      db.all('SELECT * FROM shifts WHERE ts >= ? ORDER BY seq DESC', since),
+      db.all('SELECT * FROM audit_log WHERE ts >= ? ORDER BY id DESC LIMIT 1000', since),
+      db.all('SELECT * FROM live_txns WHERE date=? ORDER BY id DESC LIMIT 200', today),
+      db.get('SELECT COALESCE(SUM(total),0) AS s FROM receipts WHERE date=?', today),
+      db.get("SELECT COALESCE(SUM(amount),0) AS s FROM refunds WHERE status='approved' AND date=?", today),
+      db.all('SELECT * FROM feedbacks WHERE done=0 ORDER BY id DESC')
+    ]);
+    state.ownerShifts = shifts.map(shift);
+    state.auditLog = audits.map(auditRow);
+    state.liveTxns = txns.map((t) => ({ t: fmtClock(t.ts), room: t.room, cust: t.cust, detail: t.detail, amt: t.amt, method: t.method, by: t.by }));
+    state.liveCollectedToday = recSum.s - refSum.s;
+    state.ownerFeedbacks = feedbacks.map((f) => ({ id: f.id, date: fmtDay(f.ts), text: f.text, pinned: !!f.pinned }));
   }
   return state;
 }

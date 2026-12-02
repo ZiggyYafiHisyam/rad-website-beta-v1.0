@@ -3,9 +3,9 @@ import react from '@vitejs/plugin-react';
 
 /* Local dev: the API runs from ../backend (npm run dev there, port 3001) and
    Vite proxies /api to it, so the browser sees one origin.
-   Production: Vercel serves the static build; the app calls the Railway API
-   at VITE_API_URL (see .env.example). Unknown URLs are redirected inside the
-   app by src/routes.js — there is no server-side router to keep in sync. */
+   Production: Vercel serves the static build and runs the API as a function
+   under /api on the same domain (see /vercel.json, /api/index.mjs). Unknown
+   URLs are redirected inside the app by src/routes.js. */
 const API_TARGET = process.env.VITE_API_TARGET || 'http://localhost:3001';
 
 export default defineConfig({
