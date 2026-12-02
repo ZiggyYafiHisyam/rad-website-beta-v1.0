@@ -18,13 +18,20 @@ export const MAX_PENDING_PER_PHONE = Math.max(1, parseInt(process.env.MAX_PENDIN
    One rule everywhere (booking quote, counter checkout, operator preview):
    the hourly rate, minus Rp 5.000 for each hour after the first, capped at
    two discounted hours. 1 jam 50k · 2 jam 95k · 3 jam 140k · 4 jam 190k.
-   Part hours are pro-rated (1,5 jam = 72.500). The frontend copy of this
-   function lives in frontend/src/store/format.js — keep them identical. */
+   Time played at the counter is billed in whole hours (billedHours below), so
+   part hours never reach it. The frontend copy of both functions lives in
+   frontend/src/store/format.js — keep them identical. */
 export const HOUR_DISCOUNT = 5000;
 export const MAX_DISCOUNTED_HOURS = 2;
 export function priceFor(rate, hours) {
   if (!(hours > 0)) return 0;
   return Math.round(rate * hours - Math.min(Math.max(hours - 1, 0), MAX_DISCOUNTED_HOURS) * HOUR_DISCOUNT);
+}
+
+/* Counter billing (stopwatch, or a fixed session stopped early): every started
+   hour is charged in full, minimum 1 jam. 0:20 → 1 jam · 1:00 → 1 · 1:01 → 2 */
+export function billedHours(sec) {
+  return Math.max(1, Math.ceil(Math.max(0, sec || 0) / 3600));
 }
 
 export class HttpError extends Error {

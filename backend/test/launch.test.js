@@ -3,13 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
-import { priceFor, bookingDates, BOOKING_DAYS_AHEAD } from '../src/util.js';
+import { priceFor, billedHours, bookingDates, BOOKING_DAYS_AHEAD } from '../src/util.js';
 
 let db, call, stop, loginJson;
 test.before(async () => { ({ db, call, stop, login: loginJson } = await startServer()); });
 test.after(() => stop());
 const login = async (role, name, password) => (await loginJson(role, name, password)).token;
 const book = (o) => call('POST', '/public/bookings', { boxId: 'billing-tv2', startIdx: 3, endIdx: 4, name: 'Budi Santoso', wa: '0813-1111-0001', method: 'Cash di Lokasi', ...o });
+
+test('counter billing charges every started hour, minimum 1', () => {
+  assert.deepEqual([0, 1, 20 * 60, 3600, 3601, 2 * 3600 + 59 * 60].map(billedHours), [1, 1, 1, 1, 2, 3]);
+});
 
 test('one pricing rule: 50k / 95k / 140k / 190k, part hours pro-rated', () => {
   assert.deepEqual([1, 2, 3, 4].map((h) => priceFor(50000, h)), [50000, 95000, 140000, 190000]);
@@ -128,4 +132,32 @@ test('statistics come from real receipts, refunds and shifts', async () => {
   assert.equal(day.cash + day.qris, day.total);
   assert.ok(s.rooms.length && s.operators.length && s.hours.length);
   assert.ok(s.snacks.some((x) => x.name === 'Pucuk' || x.name === 'Cimory'));
+});
+
+test('my bookings by WhatsApp number: active list, history, masked; paid QRIS is never auto-released', async () => {
+  const dates = bookingDates();
+  const wa = '0877-1234-5678';
+  const a = await book({ date: dates[1], boxId: 'billing-private', wa, name: 'Rani Putri', method: 'QRIS' });
+  assert.equal(a.status, 200);
+  const b = await book({ date: dates[2], boxId: 'billing-private', wa });
+  assert.equal(b.status, 200);
+  let r = await call('POST', '/public/my-bookings', { phone: '087712345678' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.data.map((x) => x.code), [a.json.data.code, b.json.data.code]);
+  assert.equal(r.json.data[0].wa, '0877-****-5678');
+  assert.equal(r.json.data[0].name, 'Rani P.');
+  assert.equal((await call('POST', '/public/my-bookings', { phone: '12' })).status, 400);
+  assert.deepEqual((await call('POST', '/public/my-bookings', { phone: wa, history: true })).json.data, []);
+
+  /* operator confirms the QRIS one; both slots then "start" 16 minutes ago */
+  const op = await login('operator', 'Zeke', 'Zeke');
+  const st = (await call('GET', '/state', undefined, op)).json.state;
+  const qb = st.upcomingBookings.find((x) => x.code === a.json.data.code);
+  assert.equal((await call('POST', '/operator/bookings/' + qb.dbId + '/confirm-qris', undefined, op)).status, 200);
+  await db.run('UPDATE bookings SET slot_ts=? WHERE code = ANY(?)', Date.now() - 16 * 60000, [a.json.data.code, b.json.data.code]);
+  r = await call('POST', '/public/my-bookings', { phone: wa });
+  assert.deepEqual(r.json.data.map((x) => x.code), [a.json.data.code]);          // paid QRIS kept
+  assert.equal(r.json.data[0].paid, true);
+  const h = (await call('POST', '/public/my-bookings', { phone: wa, history: true })).json.data;
+  assert.deepEqual(h.map((x) => [x.code, x.status]), [[b.json.data.code, 'expired']]);
 });

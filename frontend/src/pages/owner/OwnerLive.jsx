@@ -1,6 +1,7 @@
 import { useStore, rupiah, showPage, ownerDeskSection } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { liveFloor, liveClock, LiveRoomCards } from '../../components/OwnerParts';
+import { OnShiftOwner } from '../../components/OnShift';
 
 export default function OwnerLive() {
   const S = useStore();
@@ -22,6 +23,7 @@ export default function OwnerLive() {
             <span className="btn sm ghost" id="owner-switch-desktop" style={{ marginLeft: "auto", width: "auto", fontSize: "10.5px", padding: "4px 10px", whiteSpace: "nowrap" }}
               onClick={() => { ownerDeskSection('overview'); showPage('owner-desktop'); }}>Switch to desktop</span>
           </div>
+          <OnShiftOwner />
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "9px", marginBottom: "10px" }}>
             <div className="metric">
               <div className="label">Billing running now</div>

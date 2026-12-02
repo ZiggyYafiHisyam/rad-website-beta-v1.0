@@ -7,12 +7,13 @@ import {
 } from './core.js';
 import {
   HttpError, bad, conflict, notFound, str, int, oneOf, arr, fmtClock, fmtDate, rupiah, priceFor, todayStr,
-  parseDateStr, zonedTs
+  parseDateStr, zonedTs, billedHours
 } from '../util.js';
 
 const METHODS = ['Cash', 'QRIS'];
 
-export const personalHours = (sec) => Math.max(1, Math.ceil((sec || 0) / 1800) / 2);
+/* every started hour is charged in full, minimum 1 jam (util.js billedHours) */
+export const personalHours = (sec) => billedHours(sec);
 
 function duration(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -67,12 +68,14 @@ export async function startFromBooking(db, op, bookingId) {
     const b = (await db.get("SELECT * FROM bookings WHERE id=? AND status='pending'", int(bookingId, 'bookingId')));
     if (!b) throw notFound('Booking not found (maybe it was already started or released as a no-show)');
     if (b.date !== todayStr()) throw conflict('This booking is for ' + b.date + ' — it can only be started on that day.');
+    if (b.method === 'QRIS' && !b.paid_ts) throw conflict('Confirm the QRIS payment first: check the merchant app for ' + rupiah(b.total) + ', then press "Confirm QRIS".');
     const room = await roomOrThrow(db, b.box_id);
     await assertBillable(db, room);
     const now = Date.now();
     (await db.run(`INSERT INTO sessions (box_id,mode,customer,total_sec,rate,started_at,method,member_phone,operator)
       VALUES (?,?,?,?,?,?,?,?,?)`, room.id, 'fixed', b.cust, b.hours * 3600, room.rate, now, b.method, b.member_phone, op));
     await sessionLog(db, room.id, 'Session started from booking · ' + b.hours + ' jam · ' + b.method + ' booking' + (b.member_phone ? ' · member ' + b.cust : ''));
+    if (b.paid_ts) await sessionLog(db, room.id, 'Paid in advance by QRIS · ' + rupiah(b.total) + ' · confirmed by ' + (b.paid_by || '—') + ' at ' + fmtClock(b.paid_ts));
 
     /* Add-ons the customer picked online go onto the bill (as many as are free now) */
     for (const line of JSON.parse(b.addons)) {
@@ -182,10 +185,10 @@ export async function checkout(db, op, boxId, body) {
       note = 'personal · ' + duration(elapsed) + ' terpakai';
     } else if (s.total_sec - elapsed > 30) {
       reason = str(body.reason, 'Reason for stopping early', { max: 200 });
-      hours = Math.max(0.5, Math.ceil(elapsed / 1800) / 2);
+      hours = billedHours(elapsed);
       note = 'stop lebih awal · ' + duration(elapsed) + ' terpakai';
     } else {
-      hours = Math.round(s.total_sec / 3600 * 2) / 2;
+      hours = Math.max(1, Math.round(s.total_sec / 3600));
       note = 'selesai · ' + hours + ' jam penuh';
     }
     const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
@@ -261,6 +264,20 @@ export async function editBooking(db, op, id, body) {
     let msg = b.room + ' — updated (' + name + ', ' + time + ', ' + method + ')';
     if (method !== b.method) msg += ' — method changed: ' + (note || 'no note provided');
     await audit(db, op, msg, { cust: name, phone: b.phone || '—' });
+  });
+}
+
+/* QRIS bookings: the operator checks the merchant app, then confirms the money arrived */
+export async function confirmQris(db, op, id) {
+  return db.tx(async (db) => {
+    const b = await db.get("SELECT * FROM bookings WHERE id=? AND status='pending'", int(id, 'id'));
+    if (!b) throw notFound('Booking not found (maybe it was already started or released as a no-show)');
+    if (b.method !== 'QRIS') throw bad('Only QRIS bookings need a payment confirmation.');
+    if (b.paid_ts) throw conflict('This QRIS payment was already confirmed by ' + (b.paid_by || 'an operator') + '.');
+    const now = Date.now();
+    await db.run('UPDATE bookings SET paid_ts=?, paid_by=? WHERE id=?', now, op, b.id);
+    await audit(db, op, b.room + ' — QRIS payment confirmed for booking ' + b.code + ' (' + rupiah(b.total) + ')',
+      { action: 'QRIS confirmed', type: 'edit', cust: b.cust, phone: b.phone || '—' });
   });
 }
 

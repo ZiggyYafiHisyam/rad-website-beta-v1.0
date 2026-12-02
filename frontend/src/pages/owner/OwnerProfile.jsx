@@ -1,4 +1,4 @@
-import { showPage } from '../../store';
+import { showPage, signOut } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { ProfileEditor } from '../../components/Profile';
 
@@ -20,6 +20,7 @@ export default function OwnerProfile() {
           <div className="card" style={{ padding: "18px", marginBottom: "20px" }}>
             <ProfileEditor role="owner" />
           </div>
+          <div className="btn ghost" id="owner-sign-out" style={{ marginBottom: "20px" }} onClick={() => signOut('owner')}>Sign out of the owner console</div>
         </div>
         <OwnerTabs active="people" />
       </Phone>

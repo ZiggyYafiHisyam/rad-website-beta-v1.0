@@ -16,6 +16,8 @@ import { summary, receiptsCsv, stats } from '../services/reports.js';
 import { saveQris, removeQris, getQris } from '../services/files.js';
 import * as profile from '../services/profile.js';
 import { logVisit } from '../visits.js';
+import { startShift, endShift } from '../services/shift.js';
+import { resetTransactions } from '../services/reset.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -47,6 +49,7 @@ export default function api(db) {
     if (!u || !verifyPassword(String(req.body.password || ''), u.pass_hash)) throw new HttpError(401, 'Wrong name or password');
     await clearRate(db, 'login', req);
     const user = { id: u.id, role: u.role, name: u.name };
+    if (u.role === 'operator') await startShift(db, u.id);   // signing in on the admin console = Start shift
     res.json({ token: signToken(user), user, state: await stateFor(db, user) });
   });
 
@@ -60,6 +63,8 @@ export default function api(db) {
   const bookLimit = rateLimit(db, 'booking', 10, 10 * 60000, 'Terlalu banyak booking dari jaringan ini — coba lagi nanti.');
   r.post('/public/member-lookup', pub, async (req, res) => res.json({ data: await booking.lookupMember(db, req.body.phone) }));
   r.post('/public/bookings', bookLimit, turnstile(), wrap((req, t) => booking.createBooking(t, req.body)));
+  r.post('/public/my-bookings', pub, async (req, res) =>
+    res.json({ data: await booking.bookingsForPhone(db, req.body.phone, req.body.history ? 'history' : 'active') }));
   r.get('/public/bookings/:code', pub, async (req, res) => res.json({ data: await booking.getBooking(db, req.params.code) }));
   /* the shop's QRIS image (public: customers scan it) */
   r.get('/qris', async (req, res) => {
@@ -100,10 +105,12 @@ export default function api(db) {
   staff.post('/sessions/:boxId/checkout', wrap((req, t) => billing.checkout(t, op(req), req.params.boxId, req.body)));
   staff.post('/counter-orders', wrap((req, t) => billing.counterOrder(t, op(req), req.body)));
   staff.patch('/bookings/:id', wrap((req, t) => billing.editBooking(t, op(req), req.params.id, req.body)));
+  staff.post('/bookings/:id/confirm-qris', wrap((req, t) => billing.confirmQris(t, op(req), req.params.id)));
   staff.post('/bookings/:id/delete', wrap((req, t) => billing.deleteBooking(t, op(req), req.params.id, req.body)));
   staff.put('/rooms/:id/maintenance', wrap((req, t) => billing.setMaintenance(t, req.params.id, !!req.body.maintenance)));
   staff.post('/refunds', wrap((req, t) => refunds.requestRefund(t, op(req), req.body)));
   staff.post('/member-requests', wrap((req, t) => owner.requestMember(t, op(req), req.body)));
+  staff.post('/shift/end', wrap((req, t) => endShift(t, req.user.id)));
   staff.post('/shift/close', wrap((req, t) => closing.closeShift(t, op(req), req.body)));
   staff.post('/notices/read', wrap(async (req, t) => { await t.run('UPDATE notices SET unread=0'); }));
   r.use('/operator', staff);
@@ -120,6 +127,7 @@ export default function api(db) {
   own.put('/rewards', wrap((req, t) => owner.saveRewards(t, req.body)));
   own.put('/snacks', wrap((req, t) => owner.saveSnacks(t, req.body.rows)));
   own.put('/addons', wrap((req, t) => owner.saveAddons(t, req.body.rows)));
+  own.post('/reset-transactions', wrap((req, t) => resetTransactions(t, req.user.id, req.body)));
   own.put('/qris', wrap((req, t) => saveQris(t, req.body)));
   own.delete('/qris', wrap((req, t) => removeQris(t)));
   own.put('/rates', wrap((req, t) => owner.saveRates(t, req.body.rows)));

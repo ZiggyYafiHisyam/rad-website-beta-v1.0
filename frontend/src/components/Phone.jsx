@@ -22,6 +22,7 @@ export function Phone({ children }) {
 
 const CUSTOMER_TABS = [
   { id:'customer-home', label:'Home', path:'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10' },
+  { id:'customer-bookings', label:'Booking', path:'M4 6.5h16v13.5H4zM4 10.5h16M8.5 4v4M15.5 4v4' },
   { id:'customer-member', label:'Member', path:'M12 3l2.6 5.8L21 9.6l-4.7 4.2L17.6 21 12 17.6 6.4 21l1.3-7.2L3 9.6l6.4-.8z' },
   { id:'customer-feedback', label:'Feedback', path:'M21 11.5a8.4 8.4 0 01-8.4 8.4 8.6 8.6 0 01-3.8-.9L3 20l1.1-5.6a8.4 8.4 0 1116.9-2.9z' }
 ];

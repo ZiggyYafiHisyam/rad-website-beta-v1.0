@@ -1,6 +1,6 @@
 import {
   useStore, rupiah, billingFormatClock, billingFormatDuration, personalAmount, personalHours, chargeTotal,
-  chargeOpen, billingTogglePause, billingFinish, billingOpenStop, billingOpenStart, bookingStart, adminOpenEditModal,
+  chargeOpen, billingTogglePause, billingFinish, billingOpenStop, billingOpenStart, bookingStart, adminOpenEditModal, bookingConfirmQris, bookingNeedsQris,
   refundForReceipt, refundOpen, todaysReceipts, bookingForRoom, invSetState, addonScopeLabel,
   ROOM_META
 } from '../store';
@@ -115,6 +115,20 @@ export function PendingRequests() {
   ));
 }
 
+/* Payment method; a QRIS booking says whether the money was confirmed */
+function MethodPill({ b }) {
+  if (b.method !== 'QRIS') return <span className="pill booked" style={{ fontSize: "10px" }}>{b.method}</span>;
+  if (b.paid) return <span className="pill available" title={'Confirmed by ' + b.paidBy + ' · ' + b.paidAt} style={{ fontSize: "10px" }}>QRIS ✓ paid</span>;
+  return <span className="pill inuse" title="Check the merchant app, then confirm" style={{ fontSize: "10px" }}>QRIS · unpaid</span>;
+}
+
+function ConfirmQrisButton({ b }) {
+  return (
+    <span className="btn sm confirm-qris" onClick={() => bookingConfirmQris(b.id)}
+      style={{ fontSize: "10.5px", padding: "5px 10px", background: "rgba(255,184,77,0.14)", border: "1px solid rgba(255,184,77,0.6)", color: "var(--amber)" }}>Confirm QRIS</span>
+  );
+}
+
 /* ---------- Bookings Today (bookingRender) ---------- */
 export function BookingRows() {
   const S = useStore();
@@ -127,9 +141,12 @@ export function BookingRows() {
       <span>{b.room}</span>
       <span style={{ color: "var(--text-dim)" }}>{b.cust}{b.memberPhone ? <>{' '}<span className="pill owner" style={{ fontSize: "9px", padding: "2px 6px", verticalAlign: "middle" }}>★</span></> : null}</span>
       <span style={{ color: "var(--text-dim)" }}>{b.time} · {b.hours}j{b.releaseAt ? <span style={{ display: "block", fontSize: "9.5px", color: "var(--text-faint)" }}>no-show at {b.releaseAt}</span> : null}</span>
-      <span className={'pill ' + (b.method === 'Cash' ? 'booked' : 'available')} style={{ fontSize: "10px" }}>{b.method}</span>
-      <span style={{ display: "flex", gap: "6px", justifyContent: "flex-end" }}>
-        <span className="btn sm primary" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => bookingStart(b.id)}>Start session</span>
+      <MethodPill b={b} />
+      <span style={{ display: "flex", gap: "6px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+        {bookingNeedsQris(b) ? <ConfirmQrisButton b={b} /> : null}
+        <span className="btn sm primary start-booking" title={bookingNeedsQris(b) ? 'Confirm the QRIS payment first' : undefined}
+          style={{ fontSize: "10.5px", padding: "5px 10px", opacity: bookingNeedsQris(b) ? "0.35" : undefined, cursor: bookingNeedsQris(b) ? "not-allowed" : undefined }}
+          onClick={() => bookingStart(b.id)}>Start session</span>
         <span className="btn sm ghost" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => adminOpenEditModal(b.id)}>Edit</span>
       </span>
     </div>
@@ -149,8 +166,9 @@ export function UpcomingBookingRows() {
       <span>{b.room}</span>
       <span style={{ color: "var(--text-dim)" }}>{b.cust}{b.memberPhone ? <>{' '}<span className="pill owner" style={{ fontSize: "9px", padding: "2px 6px", verticalAlign: "middle" }}>★</span></> : null}</span>
       <span style={{ color: "var(--text-dim)" }}>{b.time} · {b.hours}j</span>
-      <span className={'pill ' + (b.method === 'Cash' ? 'booked' : 'available')} style={{ fontSize: "10px" }}>{b.method}</span>
-      <span style={{ display: "flex", justifyContent: "flex-end" }}>
+      <MethodPill b={b} />
+      <span style={{ display: "flex", gap: "6px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+        {bookingNeedsQris(b) ? <ConfirmQrisButton b={b} /> : null}
         <span className="btn sm ghost" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => adminOpenEditModal(b.id)}>Edit</span>
       </span>
     </div>

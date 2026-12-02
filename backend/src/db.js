@@ -162,6 +162,15 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='avatar_v') THEN
     ALTER TABLE users ADD COLUMN avatar_v BIGINT;
   END IF;
+  /* shift_since: when the operator pressed "Start shift" (NULL = not on shift) */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='shift_since') THEN
+    ALTER TABLE users ADD COLUMN shift_since BIGINT;
+  END IF;
+  /* QRIS bookings: paid_ts / paid_by are set when an operator confirms the money arrived */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='bookings' AND column_name='paid_ts') THEN
+    ALTER TABLE bookings ADD COLUMN paid_ts BIGINT;
+    ALTER TABLE bookings ADD COLUMN paid_by TEXT;
+  END IF;
 END $$;
 
 /* Uploaded images (the shop's QRIS, profile pictures). Small, so they live in the database */

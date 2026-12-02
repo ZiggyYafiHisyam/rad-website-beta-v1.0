@@ -2,7 +2,7 @@
    People page and as the Settings panel of the desktop console, so the two
    views share one implementation. (Name / picture / password: Profile.jsx) */
 import { useRef, useState } from 'react';
-import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT } from '../store';
+import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api } from '../store';
 
 const hint = { fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5" };
 const msgStyle = (err) => ({ fontSize: "11px", marginTop: "9px", color: err ? "var(--red)" : "var(--green)" });
@@ -52,6 +52,49 @@ export function QrisSettings() {
         </div>
       </div>
       {msg ? <div id="owner-qris-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
+    </div>
+  );
+}
+
+/* Danger zone: wipe every transaction (prototype testing). Needs the owner
+   password and the word RESET; the server does the actual check. */
+export function ResetTransactions() {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function go() {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api('POST', '/owner/reset-transactions', { confirm, password });
+      setMsg({ err: false, text: 'Done — removed ' + r.bookings + ' bookings, ' + r.receipts + ' receipts, ' + r.refunds + ' refunds and ' + r.shifts + ' shift closings. Receipt numbers start again.' });
+      setConfirm(''); setPassword(''); setOpen(false);
+    } catch (e) { setMsg({ err: true, text: e.message }); }
+    setBusy(false);
+  }
+  return (
+    <div id="owner-reset">
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5", marginBottom: "10px" }}>
+        For testing: deletes every booking, running session, receipt, refund, shift closing, audit entry, live-feed line and notice, and sets member points back to 0.
+        Accounts, rooms & rates, snacks, add-ons, rewards, members, feedback and the QRIS image stay. This cannot be undone.
+      </div>
+      {!open ? (
+        <span className="btn sm ghost" id="owner-reset-open" style={{ width: "auto", color: "var(--red)", borderColor: "rgba(255,92,92,0.5)" }} onClick={() => { setOpen(true); setMsg(null); }}>Reset all transactions…</span>
+      ) : (
+        <div style={{ maxWidth: "360px" }}>
+          <label>Type RESET to confirm</label>
+          <input id="owner-reset-confirm" type="text" autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+          <label>Your owner password</label>
+          <input id="owner-reset-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
+            <span className="btn sm" id="owner-reset-go" style={{ width: "auto", background: "var(--red)", color: "#fff", opacity: busy || confirm !== 'RESET' ? "0.5" : undefined }} onClick={go}>{busy ? 'Resetting…' : 'Delete all transactions'}</span>
+            <span className="btn sm ghost" style={{ width: "auto" }} onClick={() => setOpen(false)}>Cancel</span>
+          </div>
+        </div>
+      )}
+      {msg ? <div id="owner-reset-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
     </div>
   );
 }

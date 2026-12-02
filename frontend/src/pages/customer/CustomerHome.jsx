@@ -1,5 +1,6 @@
 import { useStore, custFilter, openRoom, rupiah, custRateFor, SHOP_WA_URL, SHOP_ADDRESS, SHOP_NEWS } from '../../store';
 import { Page, Phone, CustomerTabs } from '../../components/Phone';
+import { OnShiftCustomer } from '../../components/OnShift';
 import { IMG } from '../../assets/images';
 
 /* Card photo per unit; any unit the owner adds later falls back by type */
@@ -138,21 +139,7 @@ export default function CustomerHome() {
               </div>
             </div>
           </div>
-          {SHOP_WA_URL ? (
-            <div className="card" style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
-              <img src={IMG["operator.jpg"]} style={{ width: "34px", height: "34px", borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: "0" }} />
-              <div style={{ flex: "1", minWidth: "0" }}>
-                <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Operator RAD Playstation</div>
-                <div style={{ fontSize: "13px", fontWeight: "600" }}>Chat lewat WhatsApp</div>
-                <div style={{ fontSize: "9.5px", color: "var(--text-faint)", marginTop: "1px" }}>Tanya jadwal atau titip pesan</div>
-              </div>
-              <a href={SHOP_WA_URL} target="_blank" rel="noopener noreferrer" style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#25D366", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="#0B0B0F">
-                  <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.46 1.32 4.96L2.05 22l5.25-1.38a9.87 9.87 0 004.74 1.21h.01c5.46 0 9.9-4.45 9.9-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0012.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.35-.5.06-1.06.28-3.57-.74-3-1.22-4.94-4.28-5.09-4.48-.15-.2-1.22-1.62-1.22-3.1s.78-2.2 1.06-2.5c.28-.3.6-.36.8-.36h.58c.19 0 .43-.02.66.5.24.55.8 1.9.87 2.03.07.14.11.3.02.49-.09.19-.14.3-.27.46-.14.16-.29.36-.41.48-.14.14-.28.29-.12.56.16.28.71 1.17 1.52 1.9 1.05.94 1.93 1.23 2.2 1.37.28.14.44.12.6-.07.16-.19.68-.78.87-1.05.19-.27.37-.22.62-.13.25.09 1.6.75 1.87.89.28.14.46.2.53.32.07.11.07.65-.17 1.33z" />
-                </svg>
-              </a>
-            </div>
-          ) : null}
+          <OnShiftCustomer />
           <div className="banner" style={{ marginBottom: "10px" }}>Main lebih lama, lebih hemat — Rp 5.000 off tiap jam tambahan (maks. 2 jam)</div>
           {SHOP_NEWS.length ? (
             <>

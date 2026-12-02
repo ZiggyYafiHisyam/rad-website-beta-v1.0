@@ -10,7 +10,7 @@
 
 export const PAGE_PATHS = [
   // customer
-  '/', '/tv', '/payment/cash', '/payment/qris', '/member', '/feedback',
+  '/', '/tv', '/payment/cash', '/payment/qris', '/member', '/feedback', '/bookings', '/bookings/history',
   // operator
   '/admin/login', '/admin/home', '/admin/inventory', '/admin/closing', '/admin/profile',
   // owner

@@ -3,7 +3,7 @@
    views render the same component. */
 import {
   useStore, rupiah, statShort, priceFor, billingFormatDuration, MEMBER_POINT_CAP, HIST_DATES, statMonths,
-  personalAmount, chargeTotal, liveBooked, ownerOpenSession,
+  personalAmount, chargeTotal, liveBooked, ownerOpenSession, billedHours,
   statPickMonth, statMonthByIdx, STAT_RANGE_OPTS, statRangeActive, statOpenDatePicker, statSetRange, statExportPdf, statExportCsv,
   statAttentionRows, statChartGeometry, ownerGo,
   refundPending, refundDecideOpen, refundById, refundForReceipt, docOpen,
@@ -22,7 +22,7 @@ export function liveFloor(S) {
       inUse++;
       const personal = st.mode === 'personal';
       const used = personal ? (st.elapsedSec || 0) : (st.totalSec || 0) - st.remainingSec;
-      const accrued = personal ? personalAmount(st) : priceFor(st.rate || room.rate || 50000, used / 3600);
+      const accrued = personal ? personalAmount(st) : priceFor(st.rate || room.rate || 50000, billedHours(used));
       runningTotal += accrued;
       const extras = chargeTotal(room.id);
       return { room, kind:'inuse', st, personal, accrued, extras };

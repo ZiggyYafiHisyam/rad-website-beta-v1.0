@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   useStore, showPage, statSetGrain, ownerFeedbackMarkRead, ownerOpenAddonEditor, ownerOpenOperatorEditor,
-  ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, setMemberSearch,
+  ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, signOut, setMemberSearch,
   OWNER_SECTION_HEAD, HIST_DATES, rupiah, statShort, closeFigures, statFigures, statMonthFigures, useOwnerStats,
   statAttentionRows, refundPending, lowSnacks
 } from '../../store';
@@ -15,8 +15,10 @@ import {
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
-import { QrisSettings } from '../../components/OwnerSettings';
+import { QrisSettings, ResetTransactions } from '../../components/OwnerSettings';
 import { ProfileEditor, Avatar } from '../../components/Profile';
+import { OnShiftOwner } from '../../components/OnShift';
+import { BookingHistory } from '../../components/BookingHistory';
 
 /* "Today's money" card on the overview */
 function TodayMoney({ t }) {
@@ -194,6 +196,7 @@ export default function OwnerDesktop() {
               </span>
             </div>
             <div className="btn sm ghost" style={{ width: "100%", fontSize: "11px" }} onClick={() => showPage('owner-live')}>Switch to mobile</div>
+            <div className="btn sm ghost" id="owner-sign-out" style={{ width: "100%", fontSize: "11px", marginTop: "6px", color: "var(--text-faint)" }} onClick={() => signOut('owner')}>Sign out</div>
           </div>
         </div>
         {/* Main */}
@@ -225,6 +228,7 @@ export default function OwnerDesktop() {
           <div className="od-body">
             {/* ========== OVERVIEW — the landing: today first ========== */}
             <div className="od-panel" data-section="overview" style={{ display: panel('overview') }}>
+              <OnShiftOwner />
               <div className="od-hero-band">
                 <div className="od-tile accent">
                   <div className="k">
@@ -578,6 +582,16 @@ export default function OwnerDesktop() {
                       <div data-mirror="owner-audit-log" style={{ padding: "0 15px" }}><AuditLogRows /></div>
                     </div>
                   </div>
+                  <div className="od-card" style={{ marginTop: "16px" }}>
+                    <div className="od-cardhead">
+                      <span className="h">Bookings history</span>
+                      <span className="pill off" style={{ fontSize: "9.5px" }}>last 45 days</span>
+                    </div>
+                    <div className="od-cardbody">
+                      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "12px" }}>Every booking slip, whatever became of it. Click one to see the full slip.</div>
+                      <BookingHistory />
+                    </div>
+                  </div>
                 </div>
                 <div className="od-card">
                   <div className="od-cardhead">
@@ -699,6 +713,10 @@ export default function OwnerDesktop() {
                 <div className="od-card">
                   <div className="od-cardhead"><span className="h">QRIS payment</span></div>
                   <div className="od-cardbody"><QrisSettings /></div>
+                </div>
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h" style={{ color: "var(--red)" }}>Reset transactions</span></div>
+                  <div className="od-cardbody"><ResetTransactions /></div>
                 </div>
               </div>
             </div>

@@ -246,7 +246,7 @@ function BillingModal() {
               </div>
               <div id="billing-personal-fields" style={{ display: m.mode === 'personal' ? "block" : "none", marginBottom: "16px" }}>
                 <div className="card" style={{ padding: "11px 13px", fontSize: "11.5px", color: "var(--text-dim)", lineHeight: "1.6" }}>
-                  {"Stopwatch counts up. Billed per half hour, minimum 1 jam, at "}
+                  {"Stopwatch counts up. Every started hour is billed in full (minimum 1 jam), at "}
                   <span id="billing-personal-rate">{rupiah(m.personalRate)}</span>
                   {" / jam. You can pause it anytime and still add snacks while it runs."}
                 </div>

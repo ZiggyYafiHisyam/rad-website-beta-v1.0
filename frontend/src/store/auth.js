@@ -1,5 +1,5 @@
 import { S, goTo, PAGE_URLS } from './state';
-import { login, logout, run, once } from './api';
+import { login, logout, run, once, api } from './api';
 
 /* ================= SIGN IN / OUT =================
    Operators pick their name and enter a password; the owner types a username
@@ -21,8 +21,16 @@ export async function ownerSignIn(username, password, page) {
   });
 }
 
+/* Operator: "End shift" — the server stops showing them as on shift, then sign out */
+export async function endShift() {
+  await once('end-shift', async () => {
+    try { await api('POST', '/operator/shift/end'); } catch (e) { /* sign out anyway */ }
+    signOut('admin');
+  });
+}
+
 export function signOut(area) {
-  logout();
+  logout(area === 'owner' ? 'owner' : 'operator');
   goTo(PAGE_URLS[area === 'owner' ? 'owner-login' : 'admin-login']);
 }
 
@@ -36,8 +44,9 @@ export function accessFor(pathname) {
 
 export function hasAccess(need) {
   if (need === 'open') return true;
+  /* each area has its own sign-in: the owner's session does not open /admin */
   if (need === 'owner') return S.role === 'owner';
-  return S.role === 'operator' || S.role === 'owner';
+  return S.role === 'operator';
 }
 
 

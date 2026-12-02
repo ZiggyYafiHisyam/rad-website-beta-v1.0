@@ -1,5 +1,6 @@
 import { BookingRows, useBooking, money, BookingStatus, BookingRule } from '../../components/BookingRows';
 import { Page, Phone } from '../../components/Phone';
+import { showPage } from '../../store';
 
 export default function PaymentCash() {
   const b = useBooking({ poll: true });
@@ -21,6 +22,8 @@ export default function PaymentCash() {
         <div style={{ padding: "14px 18px 20px", borderTop: "1px solid var(--border)", textAlign: "center" }}>
           <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "600", fontSize: "13px" }}>Terima kasih!</div>
           <div style={{ fontSize: "11px", color: "var(--text-faint)", marginTop: "3px" }}>Screenshot halaman ini dan tunjukkan ke operator.</div>
+          <div className="btn primary" id="back-home" style={{ marginTop: "14px" }} onClick={() => showPage('customer-home')}>Kembali ke beranda</div>
+          <div className="btn ghost" id="to-my-bookings" style={{ marginTop: "8px", fontSize: "12px" }} onClick={() => showPage('customer-bookings')}>Lihat booking saya</div>
         </div>
       </Phone>
     </Page>

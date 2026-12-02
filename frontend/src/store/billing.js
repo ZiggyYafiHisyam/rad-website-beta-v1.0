@@ -1,5 +1,5 @@
 import { S, notify, ROOM_META } from './state';
-import { billingFormatClock, billingFormatDuration, priceFor } from './format';
+import { billingFormatClock, billingFormatDuration, priceFor, rupiah, billedHours } from './format';
 import { liveRoomById, bookingById, addonFree } from './inventory';
 import { docOpen } from './docs';
 import { api, run, once } from './api';
@@ -21,10 +21,9 @@ export function box_name(boxId) {
   return boxId;
 }
 
-/* Personal billing: half-hour blocks, minimum 1 jam */
+/* Personal billing: every started hour, minimum 1 jam */
 export function personalHours(sec) {
-  const hrs = Math.ceil((sec || 0) / 1800) / 2;
-  return Math.max(1, hrs);
+  return billedHours(sec);
 }
 export function personalAmount(st) {
   return priceFor(st.rate || 50000, personalHours(st.elapsedSec));
@@ -88,7 +87,7 @@ export function billingConfirmStop() {
   const boxId = S.ui.billing.boxId;
   const st = S.billingState[boxId];
   const usedSec = (st.totalSec || 0) - st.remainingSec;
-  const hours = Math.max(0.5, Math.ceil(usedSec / 1800) / 2);
+  const hours = billedHours(usedSec);
   billingCloseModal();
   openPayment(boxId, hours, 'stop lebih awal · ' + billingFormatDuration(usedSec) + ' terpakai', reason);
 }
@@ -176,7 +175,17 @@ export function bookingStart(id) {
   if (!b) return;
   if (S.billingState[b.boxId] && S.billingState[b.boxId].running) { alert(b.room + ' already has a session running.'); return; }
   if (S.roomMaintenance[b.boxId]) { alert(b.room + ' is set to maintenance — change it on the Inventory page first.'); return; }
+  if (b.method === 'QRIS' && !b.paid) { alert('Confirm the QRIS payment first — check the merchant app for ' + rupiah(b.total) + ', then press "Confirm QRIS".'); return; }
   return once('bk-' + id, () => run(() => api('POST', '/operator/sessions/from-booking', { bookingId: b.dbId })));
+}
+
+/* QRIS bookings: the operator checks the merchant app before the session can start */
+export function bookingNeedsQris(b) { return !!b && b.method === 'QRIS' && !b.paid; }
+export function bookingConfirmQris(id) {
+  const b = bookingById(id);
+  if (!b) return;
+  if (!window.confirm('Did ' + rupiah(b.total) + ' from ' + b.cust + ' arrive in the QRIS merchant app?\n\nBooking ' + b.code + ' · ' + b.room + ' · ' + (b.dateLabel || '') + ' ' + b.time)) return;
+  return once('qris-' + id, () => run(() => api('POST', '/operator/bookings/' + b.dbId + '/confirm-qris')));
 }
 
 /* ================= MID-SESSION CHARGES ================= */

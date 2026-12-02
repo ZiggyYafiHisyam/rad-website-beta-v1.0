@@ -203,6 +203,7 @@ export async function bookAndPay() {
     S.custCaptcha = '';
     captchaReset();
     S.booking = b;
+    rememberMyPhone(S.custMember ? S.custMember.phone : S.custForm.wa);
     S.receipt.addons = b.addons;
     S.receipt.member = b.member;
     S.tvRangeStart = S.tvRangeEnd = null;
@@ -220,6 +221,39 @@ export async function loadBooking(code) {
   } catch (e) {
     S.booking = { missing: true, code };
   }
+  notify();
+}
+
+/* ================= MY BOOKINGS =================
+   A customer looks up their bookings by the WhatsApp number they booked with.
+   The number is remembered on this phone after a booking or a lookup. */
+const MY_PHONE_KEY = 'rad.myPhone';
+function rememberMyPhone(p) {
+  try { if (p) localStorage.setItem(MY_PHONE_KEY, String(p)); } catch (e) { /* private mode */ }
+}
+export function myBookingsPhone() {
+  if (S.myBookings.phone) return S.myBookings.phone;
+  try { return localStorage.getItem(MY_PHONE_KEY) || ''; } catch (e) { return ''; }
+}
+export function myBookingsSetPhone(v) {
+  S.myBookings.phone = v;
+  notify();
+}
+/* which: 'active' | 'history' */
+export async function myBookingsLoad(which) {
+  const phone = myBookingsPhone().trim();
+  S.myBookings.phone = phone;
+  if (!phone) { S.myBookings.error = 'Masukkan nomor WhatsApp yang kamu pakai saat booking.'; notify(); return; }
+  S.myBookings.busy = true; S.myBookings.error = ''; notify();
+  try {
+    const list = await api('POST', '/public/my-bookings', { phone, history: which === 'history' });
+    S.myBookings[which] = list;
+    rememberMyPhone(phone);
+  } catch (e) {
+    S.myBookings[which] = null;
+    S.myBookings.error = e.message;
+  }
+  S.myBookings.busy = false;
   notify();
 }
 

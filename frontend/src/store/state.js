@@ -36,6 +36,8 @@ export const PAGE_URLS = {
   'customer-payment-qris-pending': '/payment/qris/1',
   'customer-member':               '/member',
   'customer-feedback':             '/feedback',
+  'customer-bookings':             '/bookings',
+  'customer-bookings-history':     '/bookings/history',
   'admin-login':                   '/admin/login',
   'admin-home':                    '/admin/home',
   'admin-inventory':               '/admin/inventory',
@@ -91,6 +93,8 @@ export function staffDefaults() {
     activeOperator: '',
     me: null,                        // { id, role, name, avatar } of whoever is signed in
     operatorNames: [],
+    onShift: [],                     // operators on shift now: [{ name, avatar, since }]
+    myShift: null,                   // operator only: { onShift, since, closed }
     qrisImage: null,                 // uploaded QRIS ('/api/qris?v=…'), null = none yet
     slotsTaken: {},
     slotsByDate: {},
@@ -119,6 +123,7 @@ export function staffDefaults() {
     liveTxns: [],
     liveCollectedToday: 0,
     ownerFeedbacks: [],
+    bookingHistory: [],              // owner: booking slips of the last 45 days, any status
     closeSeed: { cash: 0, qris: 0 }
   };
 }
@@ -126,6 +131,7 @@ export function staffDefaults() {
 export const S = {
   ...staffDefaults(),
   ready: false,          // first snapshot from the server has arrived
+  area: null,            // which area ('customer' | 'admin' | 'owner') the shown snapshot belongs to
   serverDown: false,
   demo: false,           // running on the bundled snapshot because no backend answered
 
@@ -154,6 +160,8 @@ export const S = {
   custPtsMember: null,             // result of the last "Cek" — { name, phone, points, ledger… }
   custPtsMsgError: false,
   custPtsMsgChecked: false,
+  /* ---- customer "My bookings" (by WhatsApp number) ---- */
+  myBookings: { phone: '', active: null, history: null, error: '', busy: false },
   feedbackText: '',
   feedbackSent: false,
 

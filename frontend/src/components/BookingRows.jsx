@@ -3,8 +3,9 @@ import { useParams } from 'react-router-dom';
 import { useStore, loadBooking, rupiah } from '../store';
 
 /* The booking behind a /payment/…/:code page (null until the server has answered).
-   poll: re-read it every 20 s while it is still waiting, so the page follows the
-   operator (confirmed) or the no-show release (expired) without a reload. */
+   poll: re-read it every 10 s while it is still waiting, so the page follows the
+   operator (QRIS payment confirmed, session started) or the no-show release
+   (expired) without a reload. */
 export function useBooking({ poll } = {}) {
   const S = useStore();
   const { id } = useParams();
@@ -15,7 +16,7 @@ export function useBooking({ poll } = {}) {
   const waiting = !!(poll && b && !b.missing && b.status === 'pending');
   useEffect(() => {
     if (!waiting) return undefined;
-    const t = setInterval(() => { if (!document.hidden) loadBooking(id); }, 20000);
+    const t = setInterval(() => { if (!document.hidden) loadBooking(id); }, 10000);
     return () => clearInterval(t);
   }, [waiting, id]);
   return b;
@@ -33,6 +34,7 @@ const STATUS = {
 export function BookingStatus({ b }) {
   if (!b) return <span className="pill off">Memuat…</span>;
   if (b.missing) return <span className="pill off">Booking tidak ditemukan</span>;
+  if (b.status === 'pending' && b.paid) return <span className="pill available" style={{ display: "inline-block" }}>{'Pembayaran QRIS diterima' + (b.paidAt ? ' · ' + b.paidAt : '')}</span>;
   const st = STATUS[b.status] || STATUS.pending;
   return <span className={'pill ' + st.cls} style={{ display: "inline-block" }}>{st.text}</span>;
 }

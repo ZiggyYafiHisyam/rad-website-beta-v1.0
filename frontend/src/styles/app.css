@@ -362,3 +362,6 @@ table.receipt tr.total td{ border-top: 1px solid var(--border); padding-top:10px
   #payment-modal > div, #cpay-modal > div{ flex-direction:column; overflow-y:auto; }
   #payment-modal > div > div, #cpay-modal > div > div{ width:100% !important; flex-shrink:0; }
 }
+
+/* Operator console navbar: the owner console's rail, kept in view while the page scrolls */
+.op-rail{ position:sticky; top:0; height:100vh; overflow-y:auto; }

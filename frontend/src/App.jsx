@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { setNavigator, startClock, useStore, refresh, startPolling, accessFor, hasAccess, PAGE_URLS, trackVisit } from './store';
+import { setNavigator, startClock, useStore, startPolling, accessFor, hasAccess, PAGE_URLS, trackVisit, setArea, refresh } from './store';
 import Modals from './components/Modals';
-import { resolveRedirect } from './routes';
+import { resolveRedirect, areaOf } from './routes';
 import { applyViewport } from './viewport';
 
 import CustomerHome from './pages/customer/CustomerHome';
@@ -11,6 +11,7 @@ import PaymentCash from './pages/customer/PaymentCash';
 import PaymentQris from './pages/customer/PaymentQris';
 import CustomerMember from './pages/customer/CustomerMember';
 import CustomerFeedback from './pages/customer/CustomerFeedback';
+import CustomerBookings from './pages/customer/CustomerBookings';
 import AdminLogin from './pages/admin/AdminLogin';
 import AdminHome from './pages/admin/AdminHome';
 import AdminInventory from './pages/admin/AdminInventory';
@@ -39,22 +40,31 @@ export default function App() {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const need = accessFor(pathname);
+  const area = areaOf(pathname);
+  /* the snapshot on screen belongs to this area's sign-in (see setArea) */
+  const areaReady = S.ready && S.area === area;
   const allowed = hasAccess(need);
 
   useEffect(() => { setNavigator(navigate); }, [navigate]);
   useEffect(() => { startClock(); }, []);
-  /* Load the first snapshot, then keep every screen in step with the server */
-  useEffect(() => { refresh(); startPolling(); }, []);
-  /* Operator and owner pages need a signed-in session of the right role */
+  /* Load the snapshot for this area's sign-in (again whenever the area changes),
+     then keep every screen in step with the server */
+  useLayoutEffect(() => { setArea(area); }, [area]);
+  useEffect(() => { startPolling(); }, []);
+  /* Operator and owner pages need a signed-in session of the right role;
+     a login page with a session already open goes straight in */
   useEffect(() => {
-    if (S.ready && !allowed) navigate(PAGE_URLS[need === 'owner' ? 'owner-login' : 'admin-login'], { replace: true });
-  }, [S.ready, allowed, need]);
+    if (!areaReady) return;
+    if (!allowed) navigate(PAGE_URLS[need === 'owner' ? 'owner-login' : 'admin-login'], { replace: true });
+    else if (pathname === '/admin/login' && S.role === 'operator') navigate(PAGE_URLS['admin-home'], { replace: true });
+    else if (pathname === '/owner/login' && S.role === 'owner') navigate(PAGE_URLS['owner-revenue'], { replace: true });
+  }, [areaReady, allowed, need, pathname, S.role]);
   /* Phones: desktop layout for operator pages / owner console, app layout elsewhere */
   useLayoutEffect(() => { applyViewport(pathname); }, [pathname]);
   /* Every page opens scrolled to the top */
   useEffect(() => { window.scrollTo(0, 0); }, [pathname, search]);
   /* One "VISIT" line in Vercel's Logs per page opened (once signed-in state is known) */
-  useEffect(() => { if (S.ready && allowed) trackVisit(pathname); }, [pathname, S.ready, allowed]);
+  useEffect(() => { if (areaReady && allowed) trackVisit(pathname); }, [pathname, areaReady, allowed]);
 
   const noData = S.serverDown && !S.LIVE_ROOMS.length;
   if (noData) {
@@ -68,7 +78,7 @@ export default function App() {
       </div>
     );
   }
-  if (!S.ready) return <div className="stage"><div style={{ padding: "40px 20px", textAlign: "center", color: "var(--text-faint)", fontSize: "13px" }}>Loading…</div></div>;
+  if (!areaReady) return <div className="stage"><div style={{ padding: "40px 20px", textAlign: "center", color: "var(--text-faint)", fontSize: "13px" }}>Loading…</div></div>;
   if (!allowed) return null;
 
   return (
@@ -85,6 +95,8 @@ export default function App() {
         <Route path="/payment/qris/:id" element={<PaymentQris />} />
         <Route path="/member" element={<CustomerMember />} />
         <Route path="/feedback" element={<CustomerFeedback />} />
+        <Route path="/bookings" element={<CustomerBookings view="active" />} />
+        <Route path="/bookings/history" element={<CustomerBookings view="history" />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/home" element={<AdminHome />} />
         <Route path="/admin/inventory" element={<AdminInventory />} />

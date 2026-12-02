@@ -12,6 +12,7 @@ import { addonFree } from './core.js';
 import { releaseNoShows } from './noshow.js';
 import { qrisUrl } from './files.js';
 import { profileOut, avatarUrl } from './profile.js';
+import { onShift, myShift } from './shift.js';
 
 const HISTORY_DAYS = 45;
 
@@ -86,7 +87,9 @@ const booking = (b) => ({
   date: b.date, dateLabel: shortIdLabel(b.date),
   time: b.time, hours: b.hours, method: b.method, ...(b.member_phone ? { memberPhone: b.member_phone } : {}),
   addons: JSON.parse(b.addons), note: b.note || '', total: b.total, phone: b.phone || '',
-  releaseAt: b.slot_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000) : ''
+  releaseAt: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000) : '',
+  paid: !!b.paid_ts, paidBy: b.paid_by || '', paidAt: b.paid_ts ? atLabel(b.paid_ts) : '',
+  status: b.status, bookedAt: atLabel(b.ts)
 });
 
 /* ---------- which one-hour slots (10.00 … 23.00) are taken on a date ----------
@@ -150,7 +153,7 @@ function roomStatus(rooms, sessions, pending) {
 export async function publicState(db, pre = null) {
   await releaseNoShows(db);
   const dates = bookingDates();
-  const [rooms, sessions, pending, addons, rewards, operators, settings, qrisImage] = await Promise.all([
+  const [rooms, sessions, pending, addons, rewards, operators, settings, qrisImage, shiftNow] = await Promise.all([
     db.all('SELECT * FROM rooms ORDER BY sort'),
     pre ? pre.sessions : db.all('SELECT * FROM sessions'),
     db.all("SELECT box_id,time,hours,date,slot_ts FROM bookings WHERE status='pending' AND date = ANY(?)", dates),
@@ -158,7 +161,8 @@ export async function publicState(db, pre = null) {
     db.all('SELECT name,cost FROM rewards ORDER BY cost,id'),
     db.all("SELECT name FROM users WHERE role='operator' ORDER BY id"),
     db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')"),
-    qrisUrl(db)
+    qrisUrl(db),
+    onShift(db)
   ]);
   const set = {};
   settings.forEach((r) => { set[r.key] = r.value; });
@@ -181,7 +185,8 @@ export async function publicState(db, pre = null) {
     bookingDates: dates.map((d, i) => ({ date: d, label: i === 0 ? 'Hari ini' : (i === 1 ? 'Besok' : shortIdLabel(d)) })),
     bookingRules: { daysAhead: BOOKING_DAYS_AHEAD, graceMin: NO_SHOW_GRACE_MIN, openHour: OPEN_HOUR, slotCount: SLOT_COUNT, tz: TZ },
     operatorNames: operators.map((u) => u.name),
-    qrisImage
+    qrisImage,
+    onShift: shiftNow
   };
 }
 
@@ -210,9 +215,10 @@ async function staffState(db, user) {
     db.all(`SELECT * FROM receipts WHERE ${dateFilter} ORDER BY seq DESC`, dateArg),
     db.all(`SELECT * FROM refunds WHERE ${dateFilter} OR status='pending' ORDER BY seq DESC`, dateArg),
     db.all("SELECT key,value FROM settings WHERE key IN ('close_seed_cash','close_seed_qris')"),
-    db.get('SELECT id,role,name,avatar_v FROM users WHERE id=?', user.id)
+    db.get('SELECT id,role,name,avatar_v FROM users WHERE id=?', user.id),
+    user.role === 'operator' ? myShift(db, user) : null
   ]);
-  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds, meRow] = q;
+  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds, meRow, shiftMine] = q;
 
   const logBy = groupBy(logs, 'box_id'), chargeBy = groupBy(chargeRows, 'box_id'), ledgerBy = groupBy(ledgerRows, 'member_id');
   const billing = {}, charges = {};
@@ -228,6 +234,7 @@ async function staffState(db, user) {
     activeOperator: user.name,
     role: user.role,
     me: meRow ? profileOut(meRow) : { id: user.id, role: user.role, name: user.name, avatar: null },
+    myShift: shiftMine,
     ownerOperators: ops.map((u) => ({ id: u.id, name: u.name, pass: '••••••', avatar: avatarUrl(u) })),
     snackStock: snacks.map((s) => ({ id: s.id, name: s.name, qty: s.qty, cost: s.cost, price: s.price, low: s.low, code: s.code })),
     billingState: billing,
@@ -247,18 +254,21 @@ async function staffState(db, user) {
   };
 
   if (owner) {
-    const [shifts, audits, txns, recSum, refSum, feedbacks] = await Promise.all([
+    const [shifts, audits, txns, recSum, refSum, feedbacks, pastBookings] = await Promise.all([
       db.all('SELECT * FROM shifts WHERE ts >= ? ORDER BY seq DESC', since),
       db.all('SELECT * FROM audit_log WHERE ts >= ? ORDER BY id DESC LIMIT 1000', since),
       db.all('SELECT * FROM live_txns WHERE date=? ORDER BY id DESC LIMIT 200', today),
       db.get('SELECT COALESCE(SUM(total),0) AS s FROM receipts WHERE date=?', today),
       db.get("SELECT COALESCE(SUM(amount),0) AS s FROM refunds WHERE status='approved' AND date=?", today),
-      db.all('SELECT * FROM feedbacks WHERE done=0 ORDER BY id DESC')
+      db.all('SELECT * FROM feedbacks WHERE done=0 ORDER BY id DESC'),
+      /* every booking slip of the last HISTORY_DAYS days, whatever became of it */
+      db.all('SELECT * FROM bookings WHERE ts >= ? ORDER BY slot_ts DESC, id DESC LIMIT 500', since)
     ]);
     state.ownerShifts = shifts.map(shift);
     state.auditLog = audits.map(auditRow);
     state.liveTxns = txns.map((t) => ({ t: fmtClock(t.ts), room: t.room, cust: t.cust, detail: t.detail, amt: t.amt, method: t.method, by: t.by }));
     state.liveCollectedToday = recSum.s - refSum.s;
+    state.bookingHistory = pastBookings.map(booking);
     state.ownerFeedbacks = feedbacks.map((f) => ({ id: f.id, date: fmtDay(f.ts), text: f.text, pinned: !!f.pinned }));
   }
   return state;

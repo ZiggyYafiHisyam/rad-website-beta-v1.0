@@ -40,11 +40,12 @@ test('full session: start, charge, pay, points, receipts', async () => {
     { method: 'Cash', reason: 'customer left', memberPhone: '0812-3456-7890' }, op);
   assert.equal(r.status, 200);
   const rec = r.json.data;
-  assert.equal(rec.hours, 0.5);
-  assert.equal(rec.roomAmt, 25000);
-  assert.equal(rec.total, 25000 + 2 * 6000);
-  assert.equal(rec.pts, 25);
-  assert.equal(r.json.state.ownerMembers.find((m) => m.name === 'Andi Saputra').points, before + 25);
+  /* stopped after a few seconds of a 2-hour session: the started hour is charged in full */
+  assert.equal(rec.hours, 1);
+  assert.equal(rec.roomAmt, 50000);
+  assert.equal(rec.total, 50000 + 2 * 6000);
+  assert.equal(rec.pts, 50);
+  assert.equal(r.json.state.ownerMembers.find((m) => m.name === 'Andi Saputra').points, before + 50);
   assert.equal(r.json.state.billingState['billing-tv1'], undefined);
   assert.ok(r.json.state.ownerReceipts.some((x) => x.id === rec.id));
 });
@@ -91,8 +92,22 @@ test('customer booking: validation, slot blocking, future dates, start from book
   st = (await call('GET', '/state', undefined, op)).json.state;
   const bk = st.todayBookings.find((b) => b.code === t.json.data.code);
   assert.ok(bk);
+  /* QRIS: locked until an operator confirms the money arrived */
+  assert.equal(bk.paid, false);
+  const locked = await call('POST', '/operator/sessions/from-booking', { bookingId: bk.dbId }, op);
+  assert.equal(locked.status, 409);
+  assert.match(locked.json.error, /Confirm the QRIS payment/);
+  const conf = await call('POST', '/operator/bookings/' + bk.dbId + '/confirm-qris', undefined, op);
+  assert.equal(conf.status, 200);
+  const paid = conf.json.state.todayBookings.find((b) => b.code === bk.code);
+  assert.equal(paid.paid, true);
+  assert.equal(paid.paidBy, 'Mutya');
+  assert.equal((await call('POST', '/operator/bookings/' + bk.dbId + '/confirm-qris', undefined, op)).status, 409);
+  const pub2 = await call('GET', '/public/bookings/' + bk.code);
+  assert.equal(pub2.json.data.paid, true);   // the customer's QRIS page sees it
   const s = await call('POST', '/operator/sessions/from-booking', { bookingId: bk.dbId }, op);
   assert.equal(s.status, 200);
+  assert.ok(s.json.state.billingState['billing-tv3'].log.some((l) => /Paid in advance by QRIS/.test(l.text)));
   assert.ok(s.json.state.billingState['billing-tv3']);
   assert.ok(!s.json.state.todayBookings.some((b) => b.code === bk.code));
 });
@@ -176,4 +191,30 @@ test('summary and csv export are owner only', async () => {
   assert.ok(s.json.data.gross > 0);
   const csv = await call('GET', '/owner/export/receipts.csv', undefined, owner);
   assert.match(csv.json, /^id,date,room/);
+});
+
+test('owner can reset every transaction; the shop setup stays', async () => {
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
+  let st = (await call('GET', '/state', undefined, owner)).json.state;
+  assert.ok(st.ownerReceipts.length && st.bookingHistory.length && st.auditLog.length);
+  const snacksBefore = st.snackStock.length, membersBefore = st.ownerMembers.length;
+  assert.equal((await call('POST', '/owner/reset-transactions', { confirm: 'RESET', password: 'owner' }, op)).status, 403);
+  assert.equal((await call('POST', '/owner/reset-transactions', { confirm: 'reset', password: 'owner' }, owner)).status, 400);
+  assert.equal((await call('POST', '/owner/reset-transactions', { confirm: 'RESET', password: 'nope' }, owner)).status, 400);
+  const r = await call('POST', '/owner/reset-transactions', { confirm: 'RESET', password: 'owner' }, owner);
+  assert.equal(r.status, 200);
+  assert.ok(r.json.data.receipts > 0);
+  st = r.json.state;
+  for (const k of ['ownerReceipts', 'refunds', 'ownerShifts', 'auditLog', 'liveTxns', 'todayBookings', 'upcomingBookings', 'bookingHistory', 'ownerNotices']) assert.deepEqual(st[k], [], k);
+  assert.deepEqual(st.billingState, {});
+  assert.equal(st.liveCollectedToday, 0);
+  assert.equal(st.snackStock.length, snacksBefore);
+  assert.equal(st.ownerMembers.length, membersBefore);
+  assert.ok(st.ownerMembers.every((m) => m.points === 0 && !m.ledger.length));
+  assert.ok(st.addOns.every((a) => a.booked === 0));
+  /* numbering starts again */
+  const sn = st.snackStock.find((s) => s.qty > 0);
+  const rec = await call('POST', '/operator/counter-orders', { method: 'Cash', items: [{ id: sn.id, qty: 1 }] }, op);
+  assert.equal(rec.json.data.id, 'RCP-1041');
 });

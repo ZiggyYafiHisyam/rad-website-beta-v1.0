@@ -51,6 +51,20 @@ Names are matched case-insensitively; passwords are case-sensitive.
 The database keeps everything between deploys. To wipe it back to the empty starting state, either reset the branch in Neon's console, or
 run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your computer.
 
+## How the counter works (prototype rules)
+
+- **Shifts:** an operator's shift starts when they sign in at `/admin` and ends with **End shift** (bottom of the operator menu).
+  Customers see who is on duty on the home page; the owner sees it on Live and the desktop Overview.
+  End shift warns if the drawer hasn't been closed on the Closing page yet.
+- **Separate sign-ins:** the operator console and the owner pages keep their own sign-in, so both can be open on one device.
+- **QRIS bookings:** the operator checks the merchant app and presses **Confirm QRIS** on the dashboard; only then can the session
+  start. The customer's QRIS page switches to "Pembayaran diterima". Confirmed (paid) bookings are never released as no-shows.
+- **Billing at the counter:** every started hour is charged in full, minimum 1 jam (stopwatch, or a fixed session stopped early).
+- **Customers' own bookings:** the Booking tab (`/bookings`) lists a WhatsApp number's active bookings; Riwayat (`/bookings/history`) its past slips.
+- **Owner bookings history:** Reports → Bookings history, every booking slip of the last 45 days.
+- **Starting over between test rounds:** Owner → Settings → **Reset transactions** (type RESET + owner password). It wipes bookings,
+  sessions, receipts, refunds, shift closings, logs and member points; accounts, rooms, snacks, add-ons, rewards and members stay.
+
 ## Who opened which page (Vercel Logs)
 
 Every page someone opens writes one line to **Vercel → your project → Logs**. Search for `VISIT`:

@@ -135,12 +135,29 @@ function bookingOut(b) {
     addons: lines.length ? lines.map((x) => x.name + (x.qty > 1 ? ' ×' + x.qty : '')).join(', ') : '—',
     method: b.method === 'QRIS' ? 'QRIS' : 'Cash di Lokasi',
     status: b.status,              // pending · started · expired · deleted
+    paid: !!b.paid_ts,             // QRIS: the operator confirmed the money arrived
+    paidAt: b.paid_ts ? fmtClock(b.paid_ts).replace(':', '.') : '',
     date: b.date, dateLabel: shortIdLabel(b.date), today: b.date === todayStr(),
     start: b.time.split(':')[0] + '.00', end: endHour + '.00',
     /* the no-show rule, as a clock time the customer can read */
-    validUntil: b.slot_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000).replace(':', '.') : '',
+    validUntil: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000).replace(':', '.') : '',
     graceMin: NO_SHOW_GRACE_MIN
   };
+}
+
+/* "My bookings": everything booked with this WhatsApp / member number.
+   active  – still waiting (any date), newest play date first
+   history – started, released (no-show) or cancelled, last 90 days
+   Names and numbers stay masked like the single-booking lookup. */
+export async function bookingsForPhone(db, phone, which) {
+  await releaseNoShows(db);
+  const d = digits(phone);
+  if (d.length < 9 || d.length > 15) throw bad('Masukkan nomor WhatsApp yang dipakai saat booking.');
+  const match = `(regexp_replace(COALESCE(phone,''), '[^0-9]', '', 'g') = ? OR regexp_replace(COALESCE(member_phone,''), '[^0-9]', '', 'g') = ?)`;
+  const rows = which === 'history'
+    ? await db.all(`SELECT * FROM bookings WHERE ${match} AND status<>'pending' AND ts >= ? ORDER BY slot_ts DESC, id DESC LIMIT 50`, d, d, Date.now() - 90 * 86400000)
+    : await db.all(`SELECT * FROM bookings WHERE ${match} AND status='pending' ORDER BY slot_ts, id LIMIT 20`, d, d);
+  return rows.map(bookingOut);
 }
 
 export async function getBooking(db, code) {

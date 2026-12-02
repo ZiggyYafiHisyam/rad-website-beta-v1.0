@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import {
-  useStore, operatorRequestMember, orderOpen, showPage, signOut, rupiah, signedRupiah, closeFigures, closeDiscrepancy,
+  useStore, operatorRequestMember, orderOpen, showPage, rupiah, signedRupiah, closeFigures, closeDiscrepancy,
   refundPending, todaysReceipts, BILLING_BOXES
 } from '../../store';
 import { Page } from '../../components/Phone';
-import OperatorLayout from '../../components/OperatorNav';
+import OperatorLayout, { EndShiftButton } from '../../components/OperatorNav';
 import { OperatorBadge } from '../../components/Profile';
 import { BillingBox, NoticeList, LowStockList, PendingRequests, BookingRows, UpcomingBookingRows, RefundableRows } from '../../components/AdminParts';
 
@@ -33,7 +33,7 @@ export default function AdminHome() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "var(--text-dim)" }}>
               <OperatorBadge />
-              <span className="btn sm ghost" style={{ marginLeft: "10px" }} onClick={() => signOut('admin')}>End shift</span>
+              <EndShiftButton style={{ marginLeft: "10px" }} />
             </div>
           </div>
           <div className="desktop-body">

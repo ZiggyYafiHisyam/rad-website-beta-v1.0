@@ -16,20 +16,49 @@ const API = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 export const DEMO_ALLOWED = import.meta.env.VITE_DEMO_FALLBACK === 'true';
 const DOWN_MSG = 'Can’t reach the server — check the connection and try again.';
 
-const TOKEN_KEY = 'rad.token';
-const USER_KEY = 'rad.user';
+/* ---------- sessions, one per area ----------
+   The operator console (/admin) and the owner pages (/owner) keep separate
+   sign-ins, so signing in on one never replaces the other on a shared device.
+   Customer pages send no sign-in at all. */
+const ROLE_OF_AREA = { admin: 'operator', owner: 'owner', customer: null };
+let area = null;                 // 'customer' | 'admin' | 'owner' — set by App from the URL
+const memory = {};               // fallback when localStorage is blocked (private mode)
+const tokenKey = (role) => 'rad.token.' + role;
+const userKey = (role) => 'rad.user.' + role;
 
-export function getToken() {
-  try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
+function store(k, v) {
+  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ }
+  if (v === null) delete memory[k]; else memory[k] = v;
 }
-function setSession(token, user) {
+function read(k) {
+  try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) { /* private mode */ }
+  return memory[k] === undefined ? null : memory[k];
+}
+
+/* One-off: a sign-in saved before areas were split moves to its own role */
+(function migrateOldSession() {
+  const t = read('rad.token'), u = read('rad.user');
+  if (!t) return;
   try {
-    if (token) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); }
-    else { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); }
-  } catch (e) { /* private mode: session lives until reload */ }
+    const user = JSON.parse(u);
+    if (user && (user.role === 'operator' || user.role === 'owner')) {
+      store(tokenKey(user.role), t); store(userKey(user.role), u);
+    }
+  } catch (e) { /* unreadable: drop it */ }
+  store('rad.token', null); store('rad.user', null);
+})();
+
+export const areaRole = () => ROLE_OF_AREA[area] || null;
+
+export function getToken(role = areaRole()) {
+  return role ? read(tokenKey(role)) : null;
 }
-export function currentUser() {
-  try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch (e) { return null; }
+function setSession(role, token, user) {
+  store(tokenKey(role), token || null);
+  store(userKey(role), token ? JSON.stringify(user) : null);
+}
+export function currentUser(role = areaRole()) {
+  try { return role ? JSON.parse(read(userKey(role))) : null; } catch (e) { return null; }
 }
 
 /* ---------- demo mode ----------
@@ -59,10 +88,21 @@ const DEMO_WRITE_MSG = 'Demo preview — no backend is connected, so changes are
 let issued = 0;    // sequence of requests sent
 let applied = 0;   // sequence of the newest snapshot already shown
 
+/* App calls this whenever the URL moves to another area: the screen waits
+   (S.area !== area) until a snapshot for the new area's sign-in arrives, and
+   any reply still in flight for the old area is ignored. */
+export function setArea(next) {
+  if (next === area) return;
+  area = next;
+  applied = issued + 1;
+  refresh();
+}
+
 function offline(method) {
   if (!DEMO_ALLOWED) {
     if (!S.serverDown) { S.serverDown = true; }
     S.ready = true;
+    S.area = area;
     notify();
     if (method === 'GET') return null;
     const err = new Error(DOWN_MSG);
@@ -77,6 +117,7 @@ function offline(method) {
 export async function api(method, path, body) {
   if (S.demo) return offline(method);
   const seq = ++issued;
+  const reqArea = area;
   const token = getToken();
   let res;
   try {
@@ -100,7 +141,7 @@ export async function api(method, path, body) {
     throw err;
   }
   /* Only the newest snapshot wins, so a slow poll can never overwrite a fresh write */
-  if (json && json.state && seq >= applied) {
+  if (json && json.state && seq >= applied && reqArea === area) {
     applied = seq;
     hydrate(json.state);
   }
@@ -133,6 +174,7 @@ export function hydrate(st) {
     else S[k] = st[k];
   });
   S.role = st.role || null;
+  S.area = area;
   Object.keys(S.billingState).forEach((id) => { S.billingState[id].startedAt = new Date(S.billingState[id].startedAt); });
   if (HIST_DATES.indexOf(S.histDate) === -1) S.histDate = HIST_DATES[0];
   if (HIST_DATES.indexOf(S.rptDate) === -1) S.rptDate = HIST_DATES[0];
@@ -155,9 +197,11 @@ export function startPolling(ms = 5000) {
 
 /* ---------- sessions ---------- */
 function expireSession() {
-  setSession(null);
+  const role = areaRole();
+  if (!role) return;
+  setSession(role, null);
   S.role = null;
-  goTo(window.location.pathname.indexOf('/owner') === 0 ? PAGE_URLS['owner-login'] : PAGE_URLS['admin-login']);
+  goTo(role === 'owner' ? PAGE_URLS['owner-login'] : PAGE_URLS['admin-login']);
   refresh();
 }
 
@@ -173,22 +217,22 @@ export async function login(role, name, password) {
     throw new Error(DOWN_MSG);
   }
   if (!res.ok) throw new Error(json.error || 'Sign-in failed');
-  setSession(json.token, json.user);
+  setSession(role, json.token, json.user);
   applied = ++issued;
-  hydrate(json.state);
+  if (areaRole() === role) hydrate(json.state);
   return json.user;
 }
 
 function demoSignIn(role, name) {
   const user = demoLogin(role, name);
-  setSession('demo', user);
+  setSession(role, 'demo', user);
   S.demo = true;
   hydrate(demoState());
   return user;
 }
 
-export function logout() {
-  setSession(null);
+export function logout(role = areaRole()) {
+  if (role) setSession(role, null);
   S.ownerStats = null;
   refresh();
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore, ownerFeedbackMarkRead, refundPending } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
+import { BookingHistory } from '../../components/BookingHistory';
 import { RefundWaitingList, AuditLogRows, auditCountText, RptMenuOptions, rptDateLabel, FeedbackRows, feedbackCountText } from '../../components/OwnerParts';
 
 /* Floating button: scroll the phone screen down to the feedback inbox */
@@ -55,6 +56,11 @@ export default function OwnerReports() {
             <span style={{ textAlign: "right" }}>Details</span>
           </div>
           <div id="owner-audit-log" style={{ marginBottom: "26px" }}><AuditLogRows /></div>
+          <div style={{ borderTop: "2px solid var(--blue)", paddingTop: "12px", marginBottom: "10px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Bookings history</div>
+            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "2px" }}>Every booking slip of the last 45 days. Tap one to see the full slip.</div>
+          </div>
+          <div style={{ marginBottom: "26px" }}><BookingHistory /></div>
           <div id="owner-feedback-anchor" className="row" style={{ marginBottom: "9px", alignItems: "center" }}>
             <div className="h-title" style={{ fontSize: "15px" }}>Feedbacks</div>
             <span style={{ display: "flex", alignItems: "center", gap: "7px" }}>
