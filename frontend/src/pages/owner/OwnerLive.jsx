@@ -1,4 +1,4 @@
-import { useStore, rupiah } from '../../store';
+import { useStore, rupiah, showPage, ownerDeskSection } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { liveFloor, liveClock, LiveRoomCards } from '../../components/OwnerParts';
 
@@ -16,8 +16,11 @@ export default function OwnerLive() {
           <div style={{ display: "flex", alignItems: "center", gap: "7px", fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>
             <span className="avatar-dot" />
             <span style={{ color: "var(--green)" }}>LIVE</span>
-            {" · every transaction, as it happens · "}
-            <span id="owner-live-clock">{liveClock()}</span>
+            <span style={{ minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{"· every transaction, as it happens ·"}</span>
+            <span id="owner-live-clock" style={{ whiteSpace: "nowrap" }}>{liveClock()}</span>
+            {/* the desktop console's "Switch to mobile" lands here; this goes back */}
+            <span className="btn sm ghost" id="owner-switch-desktop" style={{ marginLeft: "auto", width: "auto", fontSize: "10.5px", padding: "4px 10px", whiteSpace: "nowrap" }}
+              onClick={() => { ownerDeskSection('overview'); showPage('owner-desktop'); }}>Switch to desktop</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "9px", marginBottom: "10px" }}>
             <div className="metric">
