@@ -15,6 +15,7 @@ import * as owner from '../services/owner.js';
 import { summary, receiptsCsv, stats } from '../services/reports.js';
 import { saveQris, removeQris, getQris } from '../services/files.js';
 import * as profile from '../services/profile.js';
+import { logVisit } from '../visits.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -33,6 +34,9 @@ export default function api(db) {
     await db.get('SELECT 1 AS ok');
     res.json({ ok: true, captcha: turnstileEnabled() });
   });
+
+  /* Page-visit log for Vercel → Logs (see src/visits.js) */
+  r.post('/visit', rateLimit(db, 'visit', 60, 60000), logVisit);
 
   /* ---------- auth ---------- */
   const loginLimit = rateLimit(db, 'login', 10, 5 * 60000, 'Too many attempts — wait a few minutes');

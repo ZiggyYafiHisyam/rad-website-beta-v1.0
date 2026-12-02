@@ -51,6 +51,19 @@ Names are matched case-insensitively; passwords are case-sensitive.
 The database keeps everything between deploys. To wipe it back to the empty starting state, either reset the branch in Neon's console, or
 run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your computer.
 
+## Who opened which page (Vercel Logs)
+
+Every page someone opens writes one line to **Vercel → your project → Logs**. Search for `VISIT`:
+
+```
+VISIT /admin/closing · Qori (operator) · Android phone · Chrome · device 7k3q9x
+VISIT /tv/3 · guest · iPhone · Safari · device ab12cd
+```
+
+Staff appear by name, customers as `guest`; the device code is a random id per browser, so you can tell devices apart.
+No IP addresses are logged. The automatic 5-second refreshes are not logged, only real page opens.
+Vercel keeps these logs for a limited time (about an hour on the free Hobby plan, longer on Pro).
+
 ## Local development
 
 Needs Node 20.19+ and a Postgres database: a free Neon *branch* (recommended, so tests never touch production) or a local Postgres.

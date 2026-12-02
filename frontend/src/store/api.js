@@ -192,3 +192,30 @@ export function logout() {
   S.ownerStats = null;
   refresh();
 }
+
+/* ---------- page-visit log ----------
+   Tells the server which page was just opened; it writes one line to Vercel's
+   Logs (search "VISIT"). A random id per browser tells devices apart. */
+function deviceId() {
+  try {
+    let id = localStorage.getItem('rad.device');
+    if (!id) {
+      id = Math.random().toString(36).slice(2, 8);
+      localStorage.setItem('rad.device', id);
+    }
+    return id;
+  } catch (e) { return 'private'; }
+}
+
+export function trackVisit(page) {
+  if (S.demo) return;
+  const token = getToken();
+  try {
+    fetch(API + '/api/visit', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify({ page, device: deviceId() })
+    }).catch(() => {});
+  } catch (e) { /* never let logging break a page */ }
+}

@@ -106,8 +106,11 @@ export async function takenSlots(db, date = todayStr(), pre = null) {
     for (let h = fromHour; h < toHourExclusive; h++) if (h >= OPEN_HOUR && h <= lastHour && out[id]) out[id].add(h - OPEN_HOUR);
   };
   if (isToday) {
-    const hourNow = +fmtClock(Date.now()).slice(0, 2);
-    rooms.forEach((r) => mark(r.id, OPEN_HOUR, hourNow)); // hours already gone
+    /* hours already gone — and the current hour once its no-show grace is over,
+       since a booking for it would be released the moment it was made */
+    const q = parts(Date.now());
+    const lastOpen = q.min >= NO_SHOW_GRACE_MIN ? q.h + 1 : q.h;
+    rooms.forEach((r) => mark(r.id, OPEN_HOUR, lastOpen));
   }
   bookings.forEach((b) => { const h = +b.time.split(':')[0]; mark(b.box_id, h, h + b.hours); });
   sessions.forEach((s) => {

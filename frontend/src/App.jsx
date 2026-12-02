@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { setNavigator, startClock, useStore, refresh, startPolling, accessFor, hasAccess, PAGE_URLS } from './store';
+import { setNavigator, startClock, useStore, refresh, startPolling, accessFor, hasAccess, PAGE_URLS, trackVisit } from './store';
 import Modals from './components/Modals';
 import { resolveRedirect } from './routes';
 import { applyViewport } from './viewport';
@@ -53,6 +53,8 @@ export default function App() {
   useLayoutEffect(() => { applyViewport(pathname); }, [pathname]);
   /* Every page opens scrolled to the top */
   useEffect(() => { window.scrollTo(0, 0); }, [pathname, search]);
+  /* One "VISIT" line in Vercel's Logs per page opened (once signed-in state is known) */
+  useEffect(() => { if (S.ready && allowed) trackVisit(pathname); }, [pathname, S.ready, allowed]);
 
   const noData = S.serverDown && !S.LIVE_ROOMS.length;
   if (noData) {
