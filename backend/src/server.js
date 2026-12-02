@@ -60,6 +60,8 @@ export function createApp(db) {
   app.use('/api', async (req, res, next) => {
     try { await db.ready(); next(); } catch (e) { next(e); }
   });
+  /* the QRIS upload carries an image (max 2 MB, ~2.7 MB as base64); everything else is small */
+  app.use('/api/owner/qris', express.json({ limit: '3mb' }));
   app.use('/api', express.json({ limit: '100kb' }), attachUser, api(db));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown API route' }));
   app.get('/', (req, res) => res.json({ ok: true, service: 'rad-playstation-api', health: '/api/health' }));

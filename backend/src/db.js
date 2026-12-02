@@ -157,6 +157,11 @@ CREATE TABLE IF NOT EXISTS feedbacks (
   pinned INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
 );
 
+/* Uploaded images (the shop's QRIS). Small, so they live in the database */
+CREATE TABLE IF NOT EXISTS files (
+  name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, updated BIGINT NOT NULL
+);
+
 /* Request counters for rate limits — kept in the database so a cold start or a
    redeploy does not hand an abuser a fresh allowance */
 CREATE TABLE IF NOT EXISTS rate_hits (
@@ -167,7 +172,7 @@ CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(bucket, key, ts);
 
 const TABLES = ['settings', 'users', 'rooms', 'snacks', 'addons', 'rewards', 'member_ledger', 'members',
   'member_requests', 'notices', 'bookings', 'sessions', 'session_log', 'session_charges', 'receipts',
-  'refunds', 'shifts', 'audit_log', 'live_txns', 'feedbacks', 'rate_hits'];
+  'refunds', 'shifts', 'audit_log', 'live_txns', 'feedbacks', 'rate_hits', 'files'];
 
 /* 'SELECT … WHERE a=? AND b=?' -> 'SELECT … WHERE a=$1 AND b=$2' (skips quoted text) */
 function numbered(sql) {

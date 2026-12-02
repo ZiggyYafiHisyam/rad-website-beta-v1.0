@@ -100,3 +100,38 @@ test('Vercel entry: a rewritten /api/index?__path=… request reaches the right 
     await new Promise((ok) => srv.close(ok));
   }
 });
+
+test('QRIS image: owner uploads, the public can fetch it, bad files are refused', async () => {
+  const o = (await call('POST', '/api/auth/login', { role: 'owner', name: 'owner', password: 'newpass' })).json.token;
+  const op = (await call('POST', '/api/auth/login', { role: 'operator', name: 'Zeke', password: 'Zeke' })).json.token;
+  assert.equal((await call('GET', '/api/state')).json.state.qrisImage, null);
+  assert.equal((await fetch(base + '/api/qris')).status, 404);
+  /* a real 1×1 PNG */
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal((await call('PUT', '/api/owner/qris', { image: 'data:image/png;base64,' + png }, op)).status, 403);
+  assert.equal((await call('PUT', '/api/owner/qris', { image: 'data:text/html;base64,PGgxPg==' }, o)).status, 400);
+  assert.equal((await call('PUT', '/api/owner/qris', { image: 'data:image/png;base64,' + Buffer.from('not a png').toString('base64') }, o)).status, 400);
+  const big = Buffer.alloc(2 * 1024 * 1024 + 10); big[0] = 0x89; big.write('PNG', 1, 'latin1');
+  assert.equal((await call('PUT', '/api/owner/qris', { image: 'data:image/png;base64,' + big.toString('base64') }, o)).status, 400);
+
+  const r = await call('PUT', '/api/owner/qris', { image: 'data:image/png;base64,' + png }, o);
+  assert.equal(r.status, 200);
+  const url = r.json.state.qrisImage;
+  assert.match(url, /^\/api\/qris\?v=\d+$/);
+  assert.equal((await call('GET', '/api/state')).json.state.qrisImage, url);   // customers see it too
+  const img = await fetch(base + url);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.match(img.headers.get('cache-control'), /immutable/);
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), Buffer.from(png, 'base64'));
+
+  assert.equal((await call('DELETE', '/api/owner/qris', undefined, o)).json.state.qrisImage, null);
+  assert.equal((await fetch(base + '/api/qris')).status, 404);
+});
+
+test('owner password: needs the current one, at least 4 characters', async () => {
+  const o = (await call('POST', '/api/auth/login', { role: 'owner', name: 'owner', password: 'newpass' })).json.token;
+  assert.equal((await call('POST', '/api/owner/password', { current: 'newpass', next: 'abc' }, o)).status, 400);
+  assert.equal((await call('POST', '/api/owner/password', { current: 'newpass', next: 'owner' }, o)).status, 200);
+  assert.equal((await call('POST', '/api/auth/login', { role: 'owner', name: 'owner', password: 'owner' })).status, 200);
+});

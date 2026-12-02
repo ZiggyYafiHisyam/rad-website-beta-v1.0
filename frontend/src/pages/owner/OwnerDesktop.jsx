@@ -15,6 +15,7 @@ import {
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
+import { QrisSettings, PasswordSettings } from '../../components/OwnerSettings';
 
 /* "Today's money" card on the overview */
 function TodayMoney({ t }) {
@@ -165,6 +166,14 @@ export default function OwnerDesktop() {
             </svg>
             {"Stock & Rewards "}
             <span className="tag" id="od-tag-stock" data-zero={lowCount ? "0" : "1"}>{lowCount}</span>
+          </button>
+          {" "}
+          <button className={navClass('settings')} data-section="settings" onClick={() => go('settings')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" />
+            </svg>
+            Settings
           </button>
           <div style={{ marginTop: "auto", padding: "12px 6px 0", borderTop: "1px solid var(--border)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", color: "var(--text-dim)", padding: "4px 4px 10px" }}>
@@ -672,6 +681,19 @@ export default function OwnerDesktop() {
                       <div data-mirror="owner-operator-list"><OperatorList /></div>
                     </div>
                   </div>
+                </div>
+              </div>
+            </div>
+            {/* ========== SETTINGS ========== */}
+            <div className="od-panel" data-section="settings" style={{ display: panel('settings') }}>
+              <div className="od-grid od-2">
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h">QRIS payment</span></div>
+                  <div className="od-cardbody"><QrisSettings /></div>
+                </div>
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h">Owner password</span></div>
+                  <div className="od-cardbody"><PasswordSettings /></div>
                 </div>
               </div>
             </div>

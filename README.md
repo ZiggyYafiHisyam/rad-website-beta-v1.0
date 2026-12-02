@@ -25,7 +25,9 @@ Everything (site and API) is one Vercel project on one domain, so there is no CO
    | `DATABASE_URL` | the Neon pooled connection string | **required** (`POSTGRES_URL` from the Vercel–Neon integration also works) |
    | `AUTH_SECRET` | 64 random hex chars | optional: without it a key is generated once and kept in the database |
    | `TURNSTILE_SECRET_KEY` + `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile keys | optional captcha on the booking form |
-   | `VITE_SHOP_WHATSAPP`, `VITE_SHOP_ADDRESS`, `VITE_SHOP_NEWS`, `VITE_QRIS_IMAGE_URL`, `VITE_QRIS_MERCHANT` | see `frontend/.env.example` | optional |
+   | `VITE_SHOP_WHATSAPP`, `VITE_SHOP_ADDRESS`, `VITE_SHOP_NEWS`, `VITE_QRIS_MERCHANT` | see `frontend/.env.example` | optional |
+
+   The shop's QRIS image is uploaded in the app: Owner → Settings (or the bottom of the People page on a phone).
 
    Leave `VITE_API_URL` **empty** and `VITE_DEMO_FALLBACK` unset/`false`.
 3. **Redeploy.** The first request creates the tables and seeds the shop: the eight TVs/rooms and the staff accounts.
@@ -35,7 +37,7 @@ Check it: `https://<your-site>/api/health` → `{"ok":true,…}`.
 
 ### Sign-in (prototype testing)
 
-Every password is the same as the name. **Change them before real customers use the site**: operator passwords under Owner → Operators; the owner password through `POST /api/owner/password` (no screen for it yet), or by setting `SEED_OWNER_PASSWORD` before the database is first created.
+Every password is the same as the name. **Change them before real customers use the site**: operator passwords under Owner → Operators & Members → Edit Operators; the owner password under Owner → Settings (desktop console) or at the bottom of the People page (phone).
 
 | Role | URL | Name | Password |
 |---|---|---|---|

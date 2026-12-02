@@ -88,6 +88,7 @@ export function staffDefaults() {
     role: null,
     activeOperator: '',
     operatorNames: [],
+    qrisImage: null,                 // uploaded QRIS ('/api/qris?v=…'), null = none yet
     slotsTaken: {},
     slotsByDate: {},
     bookingDates: [],

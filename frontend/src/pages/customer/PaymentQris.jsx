@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { BookingRows, useBooking, money, BookingStatus, BookingRule } from '../../components/BookingRows';
 import { Page, Phone } from '../../components/Phone';
-import { QRIS_IMAGE_URL, QRIS_MERCHANT } from '../../store';
+import { useStore, qrisImageSrc, QRIS_MERCHANT } from '../../store';
 
 /* /payment/qris/:code — static QRIS for soft launch. The customer pays the exact
    amount with any e-wallet / m-banking app; the operator on shift checks the
    merchant app and starts the session. The page follows the booking's real
    status (no fake countdown, no client-side "paid" switch). */
 export default function PaymentQris() {
+  useStore();
   const b = useBooking({ poll: true });
-  const [qrMissing, setQrMissing] = useState(false);
+  const src = qrisImageSrc();
+  const [missingSrc, setMissingSrc] = useState(null);
+  const qrMissing = missingSrc === src;
   const ok = b && !b.missing;
   const confirmed = ok && b.status === 'started';
   const closed = ok && (b.status === 'expired' || b.status === 'deleted');
@@ -27,7 +30,7 @@ export default function PaymentQris() {
                     Gambar QRIS belum dipasang. Bayar QRIS langsung di kasir ya.
                   </div>
                 ) : (
-                  <img src={QRIS_IMAGE_URL} alt={'QRIS ' + QRIS_MERCHANT} onError={() => setQrMissing(true)} style={{ width: "200px", height: "200px", objectFit: "contain", display: "block" }} />
+                  <img src={src} alt={'QRIS ' + QRIS_MERCHANT} onError={() => setMissingSrc(src)} style={{ width: "200px", height: "200px", objectFit: "contain", display: "block" }} />
                 )}
               </div>
               <div style={{ fontSize: "11px", color: "var(--text-faint)", marginBottom: "10px" }}>{QRIS_MERCHANT}</div>

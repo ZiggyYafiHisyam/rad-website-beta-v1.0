@@ -13,6 +13,7 @@ import * as refunds from '../services/refunds.js';
 import * as closing from '../services/closing.js';
 import * as owner from '../services/owner.js';
 import { summary, receiptsCsv, stats } from '../services/reports.js';
+import { saveQris, removeQris, getQris } from '../services/files.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -55,6 +56,14 @@ export default function api(db) {
   r.post('/public/member-lookup', pub, async (req, res) => res.json({ data: await booking.lookupMember(db, req.body.phone) }));
   r.post('/public/bookings', bookLimit, turnstile(), wrap((req, t) => booking.createBooking(t, req.body)));
   r.get('/public/bookings/:code', pub, async (req, res) => res.json({ data: await booking.getBooking(db, req.params.code) }));
+  /* the shop's QRIS image (public: customers scan it) */
+  r.get('/qris', async (req, res) => {
+    const f = await getQris(db);
+    res.setHeader('Content-Type', f.mime);
+    /* the URL carries ?v=<upload time>, so a cached copy is never stale */
+    res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.send(f.data);
+  });
   r.post('/public/feedback', rateLimit(db, 'feedback', 5, 60000), wrap((req, t) => owner.addFeedback(t, req.body.text)));
 
   /* ---------- operator (also open to the owner) ---------- */
@@ -87,6 +96,8 @@ export default function api(db) {
   own.put('/rewards', wrap((req, t) => owner.saveRewards(t, req.body)));
   own.put('/snacks', wrap((req, t) => owner.saveSnacks(t, req.body.rows)));
   own.put('/addons', wrap((req, t) => owner.saveAddons(t, req.body.rows)));
+  own.put('/qris', wrap((req, t) => saveQris(t, req.body)));
+  own.delete('/qris', wrap((req, t) => removeQris(t)));
   own.put('/rates', wrap((req, t) => owner.saveRates(t, req.body.rows)));
   own.post('/refunds/:id/approve', wrap((req, t) => refunds.approveRefund(t, req.params.id)));
   own.post('/refunds/:id/reject', wrap((req, t) => refunds.rejectRefund(t, req.params.id, req.body)));

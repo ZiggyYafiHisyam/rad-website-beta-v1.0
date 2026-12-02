@@ -10,6 +10,7 @@ import {
 } from '../util.js';
 import { addonFree } from './core.js';
 import { releaseNoShows } from './noshow.js';
+import { qrisUrl } from './files.js';
 
 const HISTORY_DAYS = 45;
 
@@ -145,14 +146,15 @@ function roomStatus(rooms, sessions, pending) {
 export async function publicState(db, pre = null) {
   await releaseNoShows(db);
   const dates = bookingDates();
-  const [rooms, sessions, pending, addons, rewards, operators, settings] = await Promise.all([
+  const [rooms, sessions, pending, addons, rewards, operators, settings, qrisImage] = await Promise.all([
     db.all('SELECT * FROM rooms ORDER BY sort'),
     pre ? pre.sessions : db.all('SELECT * FROM sessions'),
     db.all("SELECT box_id,time,hours,date,slot_ts FROM bookings WHERE status='pending' AND date = ANY(?)", dates),
     db.all('SELECT * FROM addons ORDER BY sort,id'),
     db.all('SELECT name,cost FROM rewards ORDER BY cost,id'),
     db.all("SELECT name FROM users WHERE role='operator' ORDER BY id"),
-    db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')")
+    db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')"),
+    qrisUrl(db)
   ]);
   const set = {};
   settings.forEach((r) => { set[r.key] = r.value; });
@@ -174,7 +176,8 @@ export async function publicState(db, pre = null) {
     slotsByDate,
     bookingDates: dates.map((d, i) => ({ date: d, label: i === 0 ? 'Hari ini' : (i === 1 ? 'Besok' : shortIdLabel(d)) })),
     bookingRules: { daysAhead: BOOKING_DAYS_AHEAD, graceMin: NO_SHOW_GRACE_MIN, openHour: OPEN_HOUR, slotCount: SLOT_COUNT, tz: TZ },
-    operatorNames: operators.map((u) => u.name)
+    operatorNames: operators.map((u) => u.name),
+    qrisImage
   };
 }
 

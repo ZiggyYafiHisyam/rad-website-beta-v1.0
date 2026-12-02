@@ -1,6 +1,7 @@
 import { useStore, ownerOpenOperatorEditor, setMemberSearch } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { OperatorList, RequestList, MemberList } from '../../components/OwnerParts';
+import { QrisSettings, PasswordSettings } from '../../components/OwnerSettings';
 
 export default function OwnerPeople() {
   const S = useStore();
@@ -43,7 +44,15 @@ export default function OwnerPeople() {
             <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "2px" }}>Points program · 300 pts cap · only the owner can delete a member</div>
           </div>
           <input id="owner-member-search" type="text" placeholder="Search name or number" value={S.memberSearch} onChange={(e) => setMemberSearch(e.target.value)} style={{ margin: "12px 0 10px" }} />
-          <div id="owner-member-list" style={{ marginBottom: "8px" }}><MemberList /></div>
+          <div id="owner-member-list" style={{ marginBottom: "26px" }}><MemberList /></div>
+          <div id="owner-settings" style={{ borderTop: "2px solid var(--green)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>QRIS payment</div>
+          </div>
+          <div style={{ margin: "12px 0 26px" }}><QrisSettings /></div>
+          <div style={{ borderTop: "2px solid var(--text-faint)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Owner password</div>
+          </div>
+          <div style={{ margin: "12px 0 20px" }}><PasswordSettings /></div>
         </div>
         <OwnerTabs active="people" />
       </Phone>
