@@ -84,6 +84,7 @@ export default function App() {
   return (
     <div className="stage">
       {S.demo ? <div style={{ position: "fixed", bottom: 8, left: "50%", transform: "translateX(-50%)", zIndex: 999, background: "var(--surface-2, #222)", color: "var(--text-dim)", border: "1px solid var(--border, #333)", borderRadius: 999, fontSize: "11px", padding: "4px 12px", pointerEvents: "none" }}>Demo preview · no backend connected</div> : null}
+      {S.pollPaused ? <div id="poll-paused" style={{ position: "fixed", top: 8, left: "50%", transform: "translateX(-50%)", zIndex: 998, background: "var(--surface-2, #222)", color: "var(--text-dim)", border: "1px solid var(--border, #333)", borderRadius: 999, fontSize: "11px", padding: "4px 12px", cursor: "pointer" }}>Live updates paused · tap anywhere to refresh</div> : null}
       {S.serverDown ? <div style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 999, background: "var(--red)", color: "#fff", textAlign: "center", fontSize: "12px", padding: "6px" }}>Can’t reach the server — retrying…</div> : null}
       <Routes>
         <Route path="/" element={<CustomerHome />} />

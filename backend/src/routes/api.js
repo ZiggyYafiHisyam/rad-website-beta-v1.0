@@ -18,6 +18,7 @@ import * as profile from '../services/profile.js';
 import { logVisit } from '../visits.js';
 import { startShift, endShift } from '../services/shift.js';
 import { resetTransactions } from '../services/reset.js';
+import { buildBackup, backupFileName, backupKeyOk } from '../services/backup.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -39,6 +40,18 @@ export default function api(db) {
 
   /* Page-visit log for Vercel → Logs (see src/visits.js) */
   r.post('/visit', rateLimit(db, 'visit', 60, 60000), logVisit);
+
+  /* Automatic backups (Google Drive script): needs the BACKUP_KEY header */
+  const sendBackup = async (res) => {
+    const data = await buildBackup(db);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + backupFileName() + '"');
+    res.send(JSON.stringify(data));
+  };
+  r.get('/backup', rateLimit(db, 'backup', 10, 60 * 60000), async (req, res) => {
+    if (!backupKeyOk(req.headers['x-backup-key'])) throw new HttpError(401, 'Backup key missing or wrong');
+    await sendBackup(res);
+  });
 
   /* ---------- auth ---------- */
   const loginLimit = rateLimit(db, 'login', 10, 5 * 60000, 'Too many attempts — wait a few minutes');
@@ -136,6 +149,7 @@ export default function api(db) {
   own.post('/feedback/mark-read', wrap((req, t) => owner.feedbackMarkRead(t)));
   own.post('/feedback/:id/pin', wrap((req, t) => owner.pinFeedback(t, req.params.id)));
   own.post('/feedback/:id/done', wrap((req, t) => owner.feedbackDone(t, req.params.id)));
+  own.get('/backup', async (req, res) => sendBackup(res));
   own.get('/summary', async (req, res) => res.json({ data: await summary(db, req.query.days) }));
   own.get('/stats', async (req, res) => res.json({ data: await stats(db, req.query.months) }));
   own.get('/export/receipts.csv', async (req, res) => {

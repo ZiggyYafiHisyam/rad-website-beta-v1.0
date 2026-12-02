@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
 
-let call, login, stop;
-test.before(async () => { ({ call, login, stop } = await startServer()); });
+let call, login, stop, base;
+test.before(async () => { ({ call, login, stop, base } = await startServer()); });
 test.after(() => stop());
 
 test('public state hides staff data', async () => {
@@ -217,4 +217,30 @@ test('owner can reset every transaction; the shop setup stays', async () => {
   const sn = st.snackStock.find((s) => s.qty > 0);
   const rec = await call('POST', '/operator/counter-orders', { method: 'Cash', items: [{ id: sn.id, qty: 1 }] }, op);
   assert.equal(rec.json.data.id, 'RCP-1041');
+});
+
+test('backup: owner download and key-protected robot endpoint; no password hashes or signing key', async () => {
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const op = (await login('operator', 'Qori', 'Qori')).token;
+  assert.equal((await call('GET', '/owner/backup', undefined, op)).status, 403);
+  const r = await call('GET', '/owner/backup', undefined, owner);
+  assert.equal(r.status, 200);
+  const bk = r.json;
+  assert.equal(bk.kind, 'backup');
+  assert.equal(bk.tables.rooms.length, 8);
+  assert.ok(bk.tables.users.length >= 4 && bk.tables.users.every((u) => !('pass_hash' in u)));
+  assert.ok(!bk.tables.settings.some((s) => s.key === 'auth_secret'));
+  assert.equal(bk.tables.rate_hits, undefined);
+  assert.ok(!JSON.stringify(bk).includes('scrypt') && !/[0-9a-f]{32}:[0-9a-f]{128}/.test(JSON.stringify(bk)));
+
+  assert.equal((await call('GET', '/backup')).status, 401);   // BACKUP_KEY not set: off
+  process.env.BACKUP_KEY = 'k'.repeat(30);
+  try {
+    const res = await fetch(base + '/backup', { headers: { 'X-Backup-Key': 'wrong' } });
+    assert.equal(res.status, 401);
+    const ok = await fetch(base + '/backup', { headers: { 'X-Backup-Key': 'k'.repeat(30) } });
+    assert.equal(ok.status, 200);
+    assert.match(ok.headers.get('content-disposition'), /rad-backup-.*\.json/);
+    assert.equal((await ok.json()).tables.rooms.length, 8);
+  } finally { delete process.env.BACKUP_KEY; }
 });

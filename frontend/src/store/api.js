@@ -196,10 +196,43 @@ export async function refresh() {
 }
 
 let pollTimer = null;
-export function startPolling(ms = 5000) {
-  if (pollTimer) return;
-  pollTimer = setInterval(() => { if (!document.hidden) refresh(); }, ms);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+/* Refresh pace follows use, so an idle screen lets the database sleep:
+     used in the last 2 minutes   every 5 s
+     idle 2–15 minutes            every 30 s
+     idle 15+ minutes             paused (S.pollPaused) until a tap, key,
+                                  scroll or the tab coming back
+     tab hidden                   nothing */
+const ACTIVE_MS = 5000, IDLE_MS = 30000, IDLE_AFTER = 2 * 60000, PAUSE_AFTER = 15 * 60000;
+let lastActive = Date.now();
+
+function schedule() {
+  clearTimeout(pollTimer);
+  const idle = Date.now() - lastActive;
+  if (idle >= PAUSE_AFTER) {
+    pollTimer = null;
+    if (!S.pollPaused) { S.pollPaused = true; notify(); }
+    return;
+  }
+  pollTimer = setTimeout(() => {
+    if (!document.hidden) refresh();
+    schedule();
+  }, idle >= IDLE_AFTER ? IDLE_MS : ACTIVE_MS);
+}
+
+function wake() {
+  const wasIdle = Date.now() - lastActive >= IDLE_AFTER || S.pollPaused;
+  lastActive = Date.now();
+  if (S.pollPaused) { S.pollPaused = false; notify(); }
+  if (wasIdle) { refresh(); schedule(); }
+}
+
+let polling = false;
+export function startPolling() {
+  if (polling) return;
+  polling = true;
+  ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => window.addEventListener(ev, wake, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastActive = Date.now(); if (S.pollPaused) { S.pollPaused = false; notify(); } refresh(); schedule(); } });
+  schedule();
 }
 
 /* ---------- sessions ---------- */

@@ -2,7 +2,7 @@
    People page and as the Settings panel of the desktop console, so the two
    views share one implementation. (Name / picture / password: Profile.jsx) */
 import { useRef, useState } from 'react';
-import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api } from '../store';
+import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api, getToken } from '../store';
 
 const hint = { fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5" };
 const msgStyle = (err) => ({ fontSize: "11px", marginTop: "9px", color: err ? "var(--red)" : "var(--green)" });
@@ -95,6 +95,39 @@ export function ResetTransactions() {
         </div>
       )}
       {msg ? <div id="owner-reset-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
+    </div>
+  );
+}
+
+/* Download a full backup file (owner). Automatic daily copies to Google Drive:
+   docs/google-drive-backup.md */
+export function BackupDownload() {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  async function download() {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const res = await fetch((import.meta.env.VITE_API_URL || '').replace(/\/+$/, '') + '/api/owner/backup', { headers: { Authorization: 'Bearer ' + getToken('owner') } });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || 'Backup failed (' + res.status + ')');
+      const blob = await res.blob();
+      const name = ((res.headers.get('content-disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'rad-backup.json';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      setMsg({ err: false, text: 'Saved ' + name + ' (' + Math.max(1, Math.round(blob.size / 1024)) + ' KB). Keep it somewhere safe, e.g. Google Drive.' });
+    } catch (e) { setMsg({ err: true, text: e.message }); }
+    setBusy(false);
+  }
+  return (
+    <div id="owner-backup">
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5", marginBottom: "10px" }}>
+        One file with everything: bookings, receipts, refunds, shifts, members, stock, prices, settings and the images.
+        Passwords are not included. Download one before any reset, and regularly once real customers use the site.
+      </div>
+      <span className="btn sm primary" id="owner-backup-download" style={{ width: "auto", opacity: busy ? "0.6" : undefined }} onClick={download}>{busy ? 'Preparing…' : 'Download backup'}</span>
+      {msg ? <div id="owner-backup-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
     </div>
   );
 }

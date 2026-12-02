@@ -133,6 +133,7 @@ export const S = {
   ready: false,          // first snapshot from the server has arrived
   area: null,            // which area ('customer' | 'admin' | 'owner') the shown snapshot belongs to
   serverDown: false,
+  pollPaused: false,     // idle 15+ min: live updates paused until someone touches the screen
   demo: false,           // running on the bundled snapshot because no backend answered
 
   memberSearch: '',

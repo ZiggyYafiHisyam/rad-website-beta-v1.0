@@ -25,6 +25,7 @@ Everything (site and API) is one Vercel project on one domain, so there is no CO
    | `DATABASE_URL` | the Neon pooled connection string | **required** (`POSTGRES_URL` from the Vercel–Neon integration also works) |
    | `AUTH_SECRET` | 64 random hex chars | optional: without it a key is generated once and kept in the database |
    | `TURNSTILE_SECRET_KEY` + `VITE_TURNSTILE_SITE_KEY` | Cloudflare Turnstile keys | optional captcha on the booking form |
+   | `BACKUP_KEY` | 24+ random characters | optional: turns on automatic daily backups to Google Drive (`docs/google-drive-backup.md`) |
    | `VITE_SHOP_WHATSAPP`, `VITE_SHOP_ADDRESS`, `VITE_SHOP_NEWS`, `VITE_QRIS_MERCHANT` | see `frontend/.env.example` | optional |
 
    The shop's QRIS image is uploaded in the app: Owner → Settings (or the bottom of the People page on a phone).
@@ -67,6 +68,19 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
 - **Owner bookings history:** Reports → Bookings history, every booking slip of the last 45 days.
 - **Starting over between test rounds:** Owner → Settings → **Reset transactions** (type RESET + owner password). It wipes bookings,
   sessions, receipts, refunds, shift closings, logs and member points; accounts, rooms, snacks, add-ons, rewards and members stay.
+
+## Backups
+
+- **Any time:** Owner → Settings → **Download backup**. One JSON file with all data and images; passwords are not included.
+- **Automatically, every day, into Google Drive:** add `BACKUP_KEY` (24+ random characters) in Vercel, redeploy, then follow
+  [`docs/google-drive-backup.md`](docs/google-drive-backup.md) (a copy-paste Google Apps Script, about 10 minutes, once).
+- Neon's own restore window on the free plan is only hours, so keep these.
+
+## Live updates and the database
+
+Open pages refresh every 5 s while someone is using them, every 30 s after 2 idle minutes, and pause after 15 idle minutes
+("Live updates paused · tap anywhere") until someone touches the screen or returns to the tab. This lets Neon sleep and saves
+its free compute hours when a screen is left open.
 
 ## Who opened which page (Vercel Logs)
 

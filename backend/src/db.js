@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS rate_hits (
 CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(bucket, key, ts);
 `;
 
-const TABLES = ['settings', 'users', 'rooms', 'snacks', 'addons', 'rewards', 'member_ledger', 'members',
+export const TABLES = ['settings', 'users', 'rooms', 'snacks', 'addons', 'rewards', 'member_ledger', 'members',
   'member_requests', 'notices', 'bookings', 'sessions', 'session_log', 'session_charges', 'receipts',
   'refunds', 'shifts', 'audit_log', 'live_txns', 'feedbacks', 'rate_hits', 'files'];
 

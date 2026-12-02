@@ -1,7 +1,7 @@
 import { useStore, ownerOpenOperatorEditor, setMemberSearch, showPage } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { OperatorList, RequestList, MemberList } from '../../components/OwnerParts';
-import { QrisSettings, ResetTransactions } from '../../components/OwnerSettings';
+import { QrisSettings, ResetTransactions, BackupDownload } from '../../components/OwnerSettings';
 import { Avatar } from '../../components/Profile';
 
 export default function OwnerPeople() {
@@ -50,6 +50,10 @@ export default function OwnerPeople() {
             <div className="h-title" style={{ fontSize: "15px" }}>QRIS payment</div>
           </div>
           <div style={{ margin: "12px 0 26px" }}><QrisSettings /></div>
+          <div style={{ borderTop: "2px solid var(--cyan)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Backup</div>
+          </div>
+          <div style={{ margin: "12px 0 26px" }}><BackupDownload /></div>
           <div style={{ borderTop: "2px solid var(--red)", paddingTop: "12px", marginBottom: "6px" }}>
             <div className="h-title" style={{ fontSize: "15px" }}>Reset transactions</div>
           </div>

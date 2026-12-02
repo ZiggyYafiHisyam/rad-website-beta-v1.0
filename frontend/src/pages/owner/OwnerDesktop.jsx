@@ -15,7 +15,7 @@ import {
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
-import { QrisSettings, ResetTransactions } from '../../components/OwnerSettings';
+import { QrisSettings, ResetTransactions, BackupDownload } from '../../components/OwnerSettings';
 import { ProfileEditor, Avatar } from '../../components/Profile';
 import { OnShiftOwner } from '../../components/OnShift';
 import { BookingHistory } from '../../components/BookingHistory';
@@ -713,6 +713,10 @@ export default function OwnerDesktop() {
                 <div className="od-card">
                   <div className="od-cardhead"><span className="h">QRIS payment</span></div>
                   <div className="od-cardbody"><QrisSettings /></div>
+                </div>
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h">Backup</span></div>
+                  <div className="od-cardbody"><BackupDownload /></div>
                 </div>
                 <div className="od-card">
                   <div className="od-cardhead"><span className="h" style={{ color: "var(--red)" }}>Reset transactions</span></div>
