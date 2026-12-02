@@ -191,3 +191,28 @@ test('a deleted operator is signed out at once', async () => {
   assert.equal((await call('GET', '/api/auth/me', undefined, mutya)).status, 401);
   assert.equal((await call('POST', '/api/operator/notices/read', undefined, mutya)).status, 401);
 });
+
+test('a shift cannot end before its drawer is closed (and closed again after later payments)', async () => {
+  const login = async (role, name, password) => (await call('POST', '/api/auth/login', { role, name, password })).json;
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const q = await login('operator', 'Zeke Putra', 'baru1');   // renamed earlier in this file; no closing yet
+  assert.equal(q.state.myShift.onShift, true);
+  assert.equal(q.state.myShift.closed, false);
+  let r = await call('POST', '/api/operator/shift/end', undefined, q.token);
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /Close the drawer/);
+  assert.ok((await call('GET', '/api/state')).json.state.onShift.some((o) => o.name === 'Zeke Putra'));
+
+  r = await call('POST', '/api/operator/shift/close', { cashActual: 0, qrisActual: 0, snackCounts: {} }, q.token);
+  assert.equal(r.json.state.myShift.closed, true);
+  /* a payment after the closing re-opens the drawer */
+  const snacks = (await call('PUT', '/api/owner/snacks', { rows: [{ name: 'Aqua', qty: 5, cost: 1000, price: 4000 }] }, owner)).json.state.snackStock;
+  r = await call('POST', '/api/operator/counter-orders', { method: 'Cash', items: [{ id: snacks[0].id, qty: 1 }] }, q.token);
+  assert.equal(r.json.state.myShift.closed, false);
+  assert.equal((await call('POST', '/api/operator/shift/end', undefined, q.token)).status, 409);
+  await new Promise((ok) => setTimeout(ok, 5));
+  await call('POST', '/api/operator/shift/close', { cashActual: 4000, qrisActual: 0, snackCounts: {} }, q.token);
+  r = await call('POST', '/api/operator/shift/end', undefined, q.token);
+  assert.equal(r.status, 200);
+  assert.ok(!(await call('GET', '/api/state')).json.state.onShift.some((o) => o.name === 'Zeke Putra'));
+});

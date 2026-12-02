@@ -55,8 +55,11 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
 
 - **Shifts:** an operator's shift starts when they sign in at `/admin` and ends with **End shift** (bottom of the operator menu).
   Customers see who is on duty on the home page; the owner sees it on Live and the desktop Overview.
-  End shift warns if the drawer hasn't been closed on the Closing page yet.
+  End shift (and so signing out) is only possible after the drawer is closed on the Closing page; payments taken after a
+  closing mean closing again. The server enforces this.
 - **Separate sign-ins:** the operator console and the owner pages keep their own sign-in, so both can be open on one device.
+  The operator's is remembered on the device (an open shift survives a closed browser); the owner's lasts only while that
+  browser tab is open, so an `/owner` link always asks for the password in a new tab or browser.
 - **QRIS bookings:** the operator checks the merchant app and presses **Confirm QRIS** on the dashboard; only then can the session
   start. The customer's QRIS page switches to "Pembayaran diterima". Confirmed (paid) bookings are never released as no-shows.
 - **Billing at the counter:** every started hour is charged in full, minimum 1 jam (stopwatch, or a fixed session stopped early).

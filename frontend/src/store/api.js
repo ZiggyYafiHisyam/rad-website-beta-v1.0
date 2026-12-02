@@ -19,21 +19,28 @@ const DOWN_MSG = 'Can’t reach the server — check the connection and try agai
 /* ---------- sessions, one per area ----------
    The operator console (/admin) and the owner pages (/owner) keep separate
    sign-ins, so signing in on one never replaces the other on a shared device.
-   Customer pages send no sign-in at all. */
+   Customer pages send no sign-in at all.
+   Operator: remembered on the device (a closed browser keeps the open shift;
+   only End shift, after closing the drawer, signs out).
+   Owner: kept for this browser tab only — closing the tab or browser signs
+   out, and opening an /owner link always asks for the password. */
 const ROLE_OF_AREA = { admin: 'operator', owner: 'owner', customer: null };
 let area = null;                 // 'customer' | 'admin' | 'owner' — set by App from the URL
 const memory = {};               // fallback when localStorage is blocked (private mode)
 const tokenKey = (role) => 'rad.token.' + role;
 const userKey = (role) => 'rad.user.' + role;
 
+const storageFor = (k) => (k.indexOf('.owner') !== -1 ? window.sessionStorage : window.localStorage);
 function store(k, v) {
-  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ }
+  try { const st = storageFor(k); if (v === null) st.removeItem(k); else st.setItem(k, v); } catch (e) { /* private mode */ }
   if (v === null) delete memory[k]; else memory[k] = v;
 }
 function read(k) {
-  try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) { /* private mode */ }
+  try { const v = storageFor(k).getItem(k); if (v !== null) return v; } catch (e) { /* private mode */ }
   return memory[k] === undefined ? null : memory[k];
 }
+/* drop any owner sign-in an older version saved on the device itself */
+try { localStorage.removeItem('rad.token.owner'); localStorage.removeItem('rad.user.owner'); } catch (e) { /* private mode */ }
 
 /* One-off: a sign-in saved before areas were split moves to its own role */
 (function migrateOldSession() {
@@ -41,7 +48,7 @@ function read(k) {
   if (!t) return;
   try {
     const user = JSON.parse(u);
-    if (user && (user.role === 'operator' || user.role === 'owner')) {
+    if (user && user.role === 'operator') {   // an old owner sign-in is simply dropped
       store(tokenKey(user.role), t); store(userKey(user.role), u);
     }
   } catch (e) { /* unreadable: drop it */ }

@@ -18,7 +18,7 @@ const GROUPS = [
 
 const overlay = { display: "flex", position: "fixed", inset: "0", background: "rgba(0,0,0,0.7)", zIndex: "90", alignItems: "center", justifyContent: "center", padding: "24px" };
 
-/* "End shift": warns when the drawer has not been closed during this shift */
+/* "End shift": only possible once the drawer is closed (the server checks too) */
 export function EndShiftModal({ onClose }) {
   const S = useStore();
   const closed = S.myShift && S.myShift.closed;
@@ -30,7 +30,7 @@ export function EndShiftModal({ onClose }) {
         <div style={{ fontSize: "12px", color: "var(--text-dim)", lineHeight: "1.55", marginBottom: "18px" }}>
           {closed
             ? 'You closed the drawer for this shift. Ending the shift signs you out, and customers stop seeing you as the operator on duty.'
-            : 'You haven’t done the shift closing yet. Count the cash and QRIS on the Closing page before you sign out, so the owner gets your shift summary.'}
+            : 'You can’t end your shift or sign out yet. Do the shift closing first: count the cash and QRIS on the Closing page so the owner gets your shift summary. If you took payments after an earlier closing, close the drawer again.'}
         </div>
         {closed ? (
           <>
@@ -40,7 +40,6 @@ export function EndShiftModal({ onClose }) {
         ) : (
           <>
             <div className="btn primary" id="end-shift-closing" onClick={() => go('admin-closing')}>Go to Closing</div>
-            <div className="btn ghost" id="end-shift-anyway" style={{ marginTop: "8px", color: "var(--red)" }} onClick={() => { onClose(); endShift(); }}>End shift without closing</div>
             <div className="btn ghost" style={{ marginTop: "8px" }} onClick={onClose}>Cancel</div>
           </>
         )}

@@ -21,10 +21,12 @@ export async function ownerSignIn(username, password, page) {
   });
 }
 
-/* Operator: "End shift" — the server stops showing them as on shift, then sign out */
+/* Operator: "End shift" — the server ends it (only once the drawer is closed),
+   then sign out. If the server refuses, the operator stays signed in. */
 export async function endShift() {
   await once('end-shift', async () => {
-    try { await api('POST', '/operator/shift/end'); } catch (e) { /* sign out anyway */ }
+    try { await api('POST', '/operator/shift/end'); }
+    catch (e) { alert(e.message); return; }
     signOut('admin');
   });
 }
