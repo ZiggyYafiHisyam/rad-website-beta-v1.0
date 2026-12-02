@@ -11,6 +11,7 @@ import {
 import { addonFree } from './core.js';
 import { releaseNoShows } from './noshow.js';
 import { qrisUrl } from './files.js';
+import { profileOut, avatarUrl } from './profile.js';
 
 const HISTORY_DAYS = 45;
 
@@ -197,7 +198,7 @@ async function staffState(db, user) {
     db.all('SELECT box_id,kind,name,qty,price FROM session_charges WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
     db.all('SELECT * FROM members ORDER BY id'),
     db.all('SELECT member_id,ts,source,pts,dropped FROM member_ledger ORDER BY id DESC'),
-    db.all("SELECT id,name FROM users WHERE role='operator' ORDER BY id"),
+    db.all("SELECT id,name,avatar_v FROM users WHERE role='operator' ORDER BY id"),
     db.all('SELECT * FROM snacks ORDER BY sort,id'),
     db.all("SELECT * FROM bookings WHERE date=? AND status='pending' ORDER BY slot_ts,id", today),
     db.all("SELECT * FROM bookings WHERE status='pending' AND date<>? AND slot_ts>? ORDER BY slot_ts,id LIMIT 200", today, now),
@@ -205,9 +206,10 @@ async function staffState(db, user) {
     db.all('SELECT * FROM notices ORDER BY id DESC LIMIT 50'),
     db.all(`SELECT * FROM receipts WHERE ${dateFilter} ORDER BY seq DESC`, dateArg),
     db.all(`SELECT * FROM refunds WHERE ${dateFilter} OR status='pending' ORDER BY seq DESC`, dateArg),
-    db.all("SELECT key,value FROM settings WHERE key IN ('close_seed_cash','close_seed_qris')")
+    db.all("SELECT key,value FROM settings WHERE key IN ('close_seed_cash','close_seed_qris')"),
+    db.get('SELECT id,role,name,avatar_v FROM users WHERE id=?', user.id)
   ]);
-  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds] = q;
+  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds, meRow] = q;
 
   const logBy = groupBy(logs, 'box_id'), chargeBy = groupBy(chargeRows, 'box_id'), ledgerBy = groupBy(ledgerRows, 'member_id');
   const billing = {}, charges = {};
@@ -222,7 +224,8 @@ async function staffState(db, user) {
     ...pub,
     activeOperator: user.name,
     role: user.role,
-    ownerOperators: ops.map((u) => ({ id: u.id, name: u.name, pass: '••••••' })),
+    me: meRow ? profileOut(meRow) : { id: user.id, role: user.role, name: user.name, avatar: null },
+    ownerOperators: ops.map((u) => ({ id: u.id, name: u.name, pass: '••••••', avatar: avatarUrl(u) })),
     snackStock: snacks.map((s) => ({ id: s.id, name: s.name, qty: s.qty, cost: s.cost, price: s.price, low: s.low, code: s.code })),
     billingState: billing,
     sessionCharges: charges,

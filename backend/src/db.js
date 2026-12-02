@@ -157,7 +157,14 @@ CREATE TABLE IF NOT EXISTS feedbacks (
   pinned INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
 );
 
-/* Uploaded images (the shop's QRIS). Small, so they live in the database */
+/* profile picture: avatar_v is the upload time (the image itself is in files) */
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='users' AND column_name='avatar_v') THEN
+    ALTER TABLE users ADD COLUMN avatar_v BIGINT;
+  END IF;
+END $$;
+
+/* Uploaded images (the shop's QRIS, profile pictures). Small, so they live in the database */
 CREATE TABLE IF NOT EXISTS files (
   name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, updated BIGINT NOT NULL
 );

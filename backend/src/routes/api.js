@@ -14,6 +14,7 @@ import * as closing from '../services/closing.js';
 import * as owner from '../services/owner.js';
 import { summary, receiptsCsv, stats } from '../services/reports.js';
 import { saveQris, removeQris, getQris } from '../services/files.js';
+import * as profile from '../services/profile.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -64,7 +65,26 @@ export default function api(db) {
     res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
     res.send(f.data);
   });
+  /* staff profile pictures (public, like the QRIS: they are plain images) */
+  r.get('/avatar/:id', async (req, res) => {
+    const f = await profile.getAvatar(db, req.params.id);
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.send(f.data);
+  });
   r.post('/public/feedback', rateLimit(db, 'feedback', 5, 60000), wrap((req, t) => owner.addFeedback(t, req.body.text)));
+
+  /* ---------- my profile (any signed-in staff account) ---------- */
+  const me = Router();
+  me.use(requireRole('operator'));
+  me.put('/name', async (req, res) => {
+    const user = await db.tx((t) => profile.renameMe(t, req.user, req.body.name));
+    res.json({ data: user, state: await stateFor(db, user) });
+  });
+  me.post('/password', wrap((req, t) => profile.changeMyPassword(t, req.user.id, req.body.current, req.body.next)));
+  me.put('/avatar', wrap((req, t) => profile.saveAvatar(t, req.user.id, req.body)));
+  me.delete('/avatar', wrap((req, t) => profile.removeAvatar(t, req.user.id)));
+  r.use('/me', me);
 
   /* ---------- operator (also open to the owner) ---------- */
   const staff = Router();
@@ -88,7 +108,7 @@ export default function api(db) {
   const own = Router();
   own.use(requireRole('owner'));
   own.put('/operators', wrap((req, t) => owner.saveOperators(t, req.body.rows)));
-  own.post('/password', wrap((req, t) => owner.changeOwnerPassword(t, req.user.id, req.body.current, req.body.next)));
+  own.post('/password', wrap((req, t) => profile.changeMyPassword(t, req.user.id, req.body.current, req.body.next)));
   own.patch('/members/:id', wrap((req, t) => owner.updateMember(t, req.params.id, req.body)));
   own.delete('/members/:id', wrap((req, t) => owner.deleteMember(t, req.params.id)));
   own.post('/member-requests/:id/approve', wrap((req, t) => owner.approveRequest(t, req.params.id)));

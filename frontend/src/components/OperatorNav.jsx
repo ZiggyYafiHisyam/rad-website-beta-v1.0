@@ -5,7 +5,8 @@ const ITEMS = [
   { id: 'admin-login', label: 'Login', path: '/admin/login' },
   { id: 'admin-home', label: 'Dashboard', path: '/admin/home' },
   { id: 'admin-inventory', label: 'Inventory', path: '/admin/inventory' },
-  { id: 'admin-closing', label: 'Closing', path: '/admin/closing' }
+  { id: 'admin-closing', label: 'Closing', path: '/admin/closing' },
+  { id: 'admin-profile', label: 'My profile', path: '/admin/profile' }
 ];
 
 export default function OperatorLayout({ active, children }) {

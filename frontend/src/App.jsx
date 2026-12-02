@@ -15,6 +15,7 @@ import AdminLogin from './pages/admin/AdminLogin';
 import AdminHome from './pages/admin/AdminHome';
 import AdminInventory from './pages/admin/AdminInventory';
 import AdminClosing from './pages/admin/AdminClosing';
+import AdminProfile from './pages/admin/AdminProfile';
 import OwnerLogin from './pages/owner/OwnerLogin';
 import OwnerLive from './pages/owner/OwnerLive';
 import OwnerRevenue from './pages/owner/OwnerRevenue';
@@ -23,6 +24,7 @@ import OwnerHistory from './pages/owner/OwnerHistory';
 import OwnerPeople from './pages/owner/OwnerPeople';
 import OwnerStock from './pages/owner/OwnerStock';
 import OwnerDesktop from './pages/owner/OwnerDesktop';
+import OwnerProfile from './pages/owner/OwnerProfile';
 
 /* Any URL that is not a page (/admin, /owner, unknown or trailing-slash paths)
    is sent where src/routes.js says — the same map the server redirects with. */
@@ -85,6 +87,7 @@ export default function App() {
         <Route path="/admin/home" element={<AdminHome />} />
         <Route path="/admin/inventory" element={<AdminInventory />} />
         <Route path="/admin/closing" element={<AdminClosing />} />
+        <Route path="/admin/profile" element={<AdminProfile />} />
         <Route path="/owner/login" element={<OwnerLogin />} />
         <Route path="/owner/live" element={<OwnerLive />} />
         <Route path="/owner/stats" element={<OwnerRevenue />} />
@@ -93,6 +96,7 @@ export default function App() {
         <Route path="/owner/people" element={<OwnerPeople />} />
         <Route path="/owner/stock" element={<OwnerStock />} />
         <Route path="/owner/desktop" element={<OwnerDesktop />} />
+        <Route path="/owner/profile" element={<OwnerProfile />} />
         <Route path="*" element={<Fallback />} />
       </Routes>
       <Modals />

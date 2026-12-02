@@ -40,11 +40,22 @@ export function readToken(token) {
   } catch (e) { return null; }
 }
 
-/* Attaches req.user when a valid Bearer token is present; never rejects */
-export function attachUser(req, res, next) {
-  const h = req.headers.authorization || '';
-  req.user = h.indexOf('Bearer ') === 0 ? readToken(h.slice(7)) : null;
-  next();
+/* Attaches req.user when a valid Bearer token is present; never rejects.
+   The account is read fresh from the database, so a renamed account shows its
+   new name at once and a deleted operator's sign-in stops working immediately. */
+export function attachUser(db) {
+  return async (req, res, next) => {
+    try {
+      const h = req.headers.authorization || '';
+      const t = h.indexOf('Bearer ') === 0 ? readToken(h.slice(7)) : null;
+      req.user = null;
+      if (t) {
+        const u = await db.get('SELECT id,role,name FROM users WHERE id=? AND role=?', t.id, t.role);
+        if (u) req.user = { id: u.id, role: u.role, name: u.name };
+      }
+      next();
+    } catch (e) { next(e); }
+  };
 }
 
 /* requireRole('operator') lets operators AND the owner in; requireRole('owner') is owner only */

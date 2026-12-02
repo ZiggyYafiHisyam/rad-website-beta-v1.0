@@ -37,7 +37,7 @@ Check it: `https://<your-site>/api/health` → `{"ok":true,…}`.
 
 ### Sign-in (prototype testing)
 
-Every password is the same as the name. **Change them before real customers use the site**: operator passwords under Owner → Operators & Members → Edit Operators; the owner password under Owner → Settings (desktop console) or at the bottom of the People page (phone).
+Every password is the same as the name. **Change them before real customers use the site**: everyone can change their own name, picture and password under **My profile** (operators: `/admin/profile`, also in the operator menu; owner: the picture next to *To-do list*, or `/owner/profile`). The owner can also reset operator passwords under Operators & Members → Edit Operators. The name is also the sign-in name.
 
 | Role | URL | Name | Password |
 |---|---|---|---|

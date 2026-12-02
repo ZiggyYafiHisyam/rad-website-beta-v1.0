@@ -1,4 +1,5 @@
 import { useStore, showPage, ownerTodoOpen, pinnedFeedbacks } from '../store';
+import { ProfileChip } from './Profile';
 
 /* Page wrapper: every page keeps its old id so the stylesheet still targets it */
 export function Page({ id, className, children }) {
@@ -63,11 +64,13 @@ export function OwnerTabs({ active }) {
   );
 }
 
-/* The "To-do list" button in every owner header, with its red pinned count */
+/* The "To-do list" button in every owner header, with its red pinned count,
+   and the owner's picture beside it (opens My profile) */
 export function TodoTrigger() {
   useStore();
   const n = pinnedFeedbacks().length;
   return (
+    <span style={{ display: "flex", alignItems: "center", gap: "12px", flexShrink: "0" }}>
     <span className="todo-trigger" onClick={ownerTodoOpen} title="To-do list" style={{ display: "flex", alignItems: "center", gap: "7px", cursor: "pointer", flexShrink: "0" }}>
       <span style={{ fontSize: "11.5px", fontWeight: "600", color: "var(--text-dim)" }}>To-do list</span>
       {" "}
@@ -78,6 +81,8 @@ export function TodoTrigger() {
         </svg>
         <span className="todo-count" style={{ display: n ? "block" : "none", position: "absolute", top: "-3px", right: "-3px", minWidth: "15px", height: "15px", padding: "0 3px", borderRadius: "8px", background: "var(--red)", color: "#fff", fontSize: "9px", fontWeight: "700", lineHeight: "15px", textAlign: "center", boxShadow: "0 0 0 2px var(--bg)" }}>{n}</span>
       </span>
+    </span>
+    <ProfileChip />
     </span>
   );
 }

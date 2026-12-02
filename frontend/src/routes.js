@@ -12,10 +12,10 @@ export const PAGE_PATHS = [
   // customer
   '/', '/tv', '/payment/cash', '/payment/qris', '/member', '/feedback',
   // operator
-  '/admin/login', '/admin/home', '/admin/inventory', '/admin/closing',
+  '/admin/login', '/admin/home', '/admin/inventory', '/admin/closing', '/admin/profile',
   // owner
   '/owner/login', '/owner/live', '/owner/stats', '/owner/reports', '/owner/history',
-  '/owner/people', '/owner/stock', '/owner/desktop'
+  '/owner/people', '/owner/stock', '/owner/desktop', '/owner/profile'
 ];
 
 /* Customer pages that carry an id: /tv/7, /payment/cash/12, /payment/qris/12 */

@@ -25,7 +25,7 @@ at `DATABASE_URL` and seeds it again.
 
 The first run seeds `Zeke`, `Qori`, `Mutya` (operators) and `owner` (owner). **Each password equals the name**, unless
 `SEED_OPERATOR_PASSWORD` / `SEED_OWNER_PASSWORD` are set. Operator passwords are changed under **Owner → Operators** (min 4
-characters); the owner password under Owner → Settings.
+characters); every account edits its own name, picture and password on its **My profile** page (`/api/me/*`).
 
 ## Environment
 

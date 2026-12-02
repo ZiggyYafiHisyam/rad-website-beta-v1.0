@@ -40,6 +40,7 @@ export const PAGE_URLS = {
   'admin-home':                    '/admin/home',
   'admin-inventory':               '/admin/inventory',
   'admin-closing':                 '/admin/closing',
+  'admin-profile':                 '/admin/profile',
   'owner-login':                   '/owner/login',
   'owner-live':                    '/owner/live',
   'owner-revenue':                 '/owner/stats',
@@ -47,7 +48,8 @@ export const PAGE_URLS = {
   'owner-history':                 '/owner/history',
   'owner-people':                  '/owner/people',
   'owner-stock':                   '/owner/stock',
-  'owner-desktop':                 '/owner/desktop'
+  'owner-desktop':                 '/owner/desktop',
+  'owner-profile':                 '/owner/profile'
 };
 
 export function showPage(id) {
@@ -87,6 +89,7 @@ export function staffDefaults() {
     today: '',
     role: null,
     activeOperator: '',
+    me: null,                        // { id, role, name, avatar } of whoever is signed in
     operatorNames: [],
     qrisImage: null,                 // uploaded QRIS ('/api/qris?v=…'), null = none yet
     slotsTaken: {},

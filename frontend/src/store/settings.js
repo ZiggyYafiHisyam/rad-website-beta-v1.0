@@ -1,6 +1,7 @@
-/* ================= OWNER SETTINGS =================
-   The shop's QRIS image and the owner's own password. */
-import { S } from './state';
+/* ================= SETTINGS & PROFILE =================
+   The shop's QRIS image (owner) and every staff account's own profile:
+   name, picture and password. */
+import { S, notify } from './state';
 import { api } from './api';
 import { QRIS_IMAGE_URL } from './config';
 
@@ -31,18 +32,28 @@ function loadImage(src) {
 }
 
 /* Phone photos can be huge: anything over 2 MB or wider than 1600 px is scaled
-   down in the browser (PNG keeps the QR's sharp edges) before it is sent. */
-async function prepareImage(file) {
+   down in the browser (PNG keeps the QR's sharp edges) before it is sent.
+   square: crop to the centre square and size it to `side` (profile pictures). */
+async function prepareImage(file, opts = {}) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Pick a PNG, JPG or WebP image.');
   const url = await readAsDataUrl(file);
   const img = await loadImage(url);
-  const side = Math.max(img.naturalWidth, img.naturalHeight);
-  if (file.size <= MAX_BYTES && side <= MAX_SIDE) return url;
-  const scale = Math.min(1, MAX_SIDE / side);
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const side = Math.max(w, h);
+  if (!opts.square && file.size <= MAX_BYTES && side <= MAX_SIDE) return url;
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(img.naturalWidth * scale);
-  canvas.height = Math.round(img.naturalHeight * scale);
   const ctx = canvas.getContext('2d');
+  if (opts.square) {
+    const crop = Math.min(w, h), out = Math.min(opts.side || 400, crop);
+    canvas.width = canvas.height = out;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, out, out);
+    ctx.drawImage(img, (w - crop) / 2, (h - crop) / 2, crop, crop, 0, 0, out, out);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  }
+  const scale = Math.min(1, MAX_SIDE / side);
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -66,10 +77,44 @@ export async function ownerRemoveQris() {
   catch (e) { return e.message; }
 }
 
-export async function ownerChangePassword(current, next, confirm) {
+/* ---------- my profile (operators and the owner alike) ---------- */
+export function myName() {
+  return (S.me && S.me.name) || S.activeOperator || '';
+}
+export function myAvatar() {
+  return (S.me && S.me.avatar) || null;
+}
+
+export async function myRename(name) {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (clean.length < 2) return 'The name needs at least 2 characters.';
+  if (clean === myName()) return '';
+  try {
+    const user = await api('PUT', '/me/name', { name: clean });
+    /* keep the remembered sign-in in step with the new name */
+    try { localStorage.setItem('rad.user', JSON.stringify(user)); } catch (e) { /* private mode */ }
+    if (S.adminLoginOperator && user.role === 'operator') { S.adminLoginOperator = user.name; notify(); }
+    return '';
+  } catch (e) { return e.message; }
+}
+
+export async function myUploadAvatar(file) {
+  try {
+    const image = await prepareImage(file, { square: true, side: 400 });
+    await api('PUT', '/me/avatar', { image });
+    return '';
+  } catch (e) { return e.message; }
+}
+
+export async function myRemoveAvatar() {
+  try { await api('DELETE', '/me/avatar'); return ''; }
+  catch (e) { return e.message; }
+}
+
+export async function myChangePassword(current, next, confirm) {
   if (!current) return 'Enter your current password.';
   if (String(next).length < 4) return 'The new password needs at least 4 characters.';
   if (next !== confirm) return 'The two new passwords don’t match.';
-  try { await api('POST', '/owner/password', { current, next }); return ''; }
+  try { await api('POST', '/me/password', { current, next }); return ''; }
   catch (e) { return e.message; }
 }

@@ -5,7 +5,7 @@ import { S, notify, showPage } from './state';
    the same components the mobile owner pages use, so the two cannot drift. */
 export const OWNER_SECTION_PAGE = {
   overview:'owner-live', live:'owner-live', stats:'owner-revenue', reports:'owner-reports',
-  history:'owner-history', people:'owner-people', stock:'owner-stock', settings:'owner-people'
+  history:'owner-history', people:'owner-people', stock:'owner-stock', settings:'owner-people', profile:'owner-profile'
 };
 
 export const OWNER_SECTION_HEAD = {
@@ -15,7 +15,8 @@ export const OWNER_SECTION_HEAD = {
   history: ['Transaction history', 'Receipts, settled refunds and shift closings by date'],
   people:  ['Operators & Members', 'Staff accounts, membership requests and the points program'],
   stock:   ['Stock & Rewards', 'Snacks, rental rates, add-ons and the redeem catalog'],
-  settings: ['Settings', 'The shop\u2019s QRIS image and your owner password']
+  settings: ['Settings', 'The shop\u2019s QRIS image'],
+  profile: ['My profile', 'Your name, picture and password']
 };
 
 /* Set while the desktop console is the page on screen */

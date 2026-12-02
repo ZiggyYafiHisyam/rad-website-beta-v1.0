@@ -1,7 +1,8 @@
-import { useStore, ownerOpenOperatorEditor, setMemberSearch } from '../../store';
+import { useStore, ownerOpenOperatorEditor, setMemberSearch, showPage } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { OperatorList, RequestList, MemberList } from '../../components/OwnerParts';
-import { QrisSettings, PasswordSettings } from '../../components/OwnerSettings';
+import { QrisSettings } from '../../components/OwnerSettings';
+import { Avatar } from '../../components/Profile';
 
 export default function OwnerPeople() {
   const S = useStore();
@@ -50,9 +51,16 @@ export default function OwnerPeople() {
           </div>
           <div style={{ margin: "12px 0 26px" }}><QrisSettings /></div>
           <div style={{ borderTop: "2px solid var(--text-faint)", paddingTop: "12px", marginBottom: "6px" }}>
-            <div className="h-title" style={{ fontSize: "15px" }}>Owner password</div>
+            <div className="h-title" style={{ fontSize: "15px" }}>My profile</div>
           </div>
-          <div style={{ margin: "12px 0 20px" }}><PasswordSettings /></div>
+          <div className="card" id="owner-profile-link" onClick={() => showPage('owner-profile')} style={{ display: "flex", alignItems: "center", gap: "12px", margin: "12px 0 20px", cursor: "pointer" }}>
+            <Avatar size={38} />
+            <div style={{ flex: "1", minWidth: "0" }}>
+              <div style={{ fontSize: "13px", fontWeight: "600" }}>{S.me ? S.me.name : 'Owner'}</div>
+              <div style={{ fontSize: "10.5px", color: "var(--text-faint)" }}>Change your name, picture and password</div>
+            </div>
+            <span style={{ color: "var(--text-faint)", fontSize: "18px" }}>›</span>
+          </div>
         </div>
         <OwnerTabs active="people" />
       </Phone>

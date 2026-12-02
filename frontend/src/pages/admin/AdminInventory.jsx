@@ -1,7 +1,7 @@
 import { useStore } from '../../store';
 import { Page } from '../../components/Phone';
 import OperatorLayout from '../../components/OperatorNav';
-import { IMG } from '../../assets/images';
+import { OperatorBadge } from '../../components/Profile';
 import { SnackRows, AddonRows, RoomRows } from '../../components/AdminParts';
 
 export default function AdminInventory() {
@@ -16,10 +16,7 @@ export default function AdminInventory() {
               <span style={{ color: "var(--text-faint)", fontWeight: "500", fontSize: "12px" }}>/ admin / inventory</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "var(--text-dim)" }}>
-              <img src={IMG["operator.jpg"]} style={{ width: "22px", height: "22px", borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)" }} />
-              {" "}
-              <span className="admin-operator-name">{S.activeOperator}</span>
-              {"\u00a0on duty"}
+              <OperatorBadge />
             </div>
           </div>
           <div className="desktop-body">

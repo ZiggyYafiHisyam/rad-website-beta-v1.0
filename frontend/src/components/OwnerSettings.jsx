@@ -1,8 +1,8 @@
-/* Owner settings: the shop's QRIS image and the owner's own password.
-   Rendered at the bottom of the mobile People page and as the Settings panel
-   of the desktop console, so the two views share one implementation. */
+/* Owner settings: the shop's QRIS image. Rendered at the bottom of the mobile
+   People page and as the Settings panel of the desktop console, so the two
+   views share one implementation. (Name / picture / password: Profile.jsx) */
 import { useRef, useState } from 'react';
-import { useStore, ownerUploadQris, ownerRemoveQris, ownerChangePassword, QRIS_MERCHANT } from '../store';
+import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT } from '../store';
 
 const hint = { fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5" };
 const msgStyle = (err) => ({ fontSize: "11px", marginTop: "9px", color: err ? "var(--red)" : "var(--green)" });
@@ -52,39 +52,6 @@ export function QrisSettings() {
         </div>
       </div>
       {msg ? <div id="owner-qris-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
-    </div>
-  );
-}
-
-export function PasswordSettings() {
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-
-  async function save() {
-    if (busy) return;
-    setBusy(true); setMsg(null);
-    const err = await ownerChangePassword(current, next, confirm);
-    setBusy(false);
-    if (err) { setMsg({ err: true, text: err }); return; }
-    setCurrent(''); setNext(''); setConfirm('');
-    setMsg({ err: false, text: 'Password changed. Use the new one next time you sign in.' });
-  }
-  const onKey = (e) => { if (e.key === 'Enter') save(); };
-
-  return (
-    <div style={{ maxWidth: "360px" }}>
-      <div style={{ ...hint, marginBottom: "12px" }}>Your own sign-in for the owner pages. Operator passwords are changed under Operators.</div>
-      <label>Current password</label>
-      <input id="owner-pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} onKeyDown={onKey} />
-      <label>New password</label>
-      <input id="owner-pw-next" type="password" autoComplete="new-password" placeholder="at least 4 characters" value={next} onChange={(e) => setNext(e.target.value)} onKeyDown={onKey} />
-      <label>Repeat new password</label>
-      <input id="owner-pw-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} onKeyDown={onKey} />
-      <span className="btn sm primary" style={{ width: "auto", marginTop: "12px", display: "inline-block", opacity: busy ? "0.6" : undefined }} onClick={save}>{busy ? 'Saving…' : 'Change password'}</span>
-      {msg ? <div id="owner-pw-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
     </div>
   );
 }

@@ -15,7 +15,8 @@ import {
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
-import { QrisSettings, PasswordSettings } from '../../components/OwnerSettings';
+import { QrisSettings } from '../../components/OwnerSettings';
+import { ProfileEditor, Avatar } from '../../components/Profile';
 
 /* "Today's money" card on the overview */
 function TodayMoney({ t }) {
@@ -76,7 +77,7 @@ export default function OwnerDesktop() {
 
   /* ---------- Overview: today's picture, built from live state ---------- */
   const hr = new Date().getHours();
-  const greeting = (hr < 11 ? 'Good morning' : (hr < 15 ? 'Good afternoon' : 'Good evening')) + ', Owner';
+  const greeting = (hr < 11 ? 'Good morning' : (hr < 15 ? 'Good afternoon' : 'Good evening')) + ', ' + ((S.me && S.me.name) || 'Owner');
   const t = closeFigures();
   const lf = liveFloor(S);
   const running = S.LIVE_ROOMS.filter((r) => S.billingState[r.id] && S.billingState[r.id].running);
@@ -175,12 +176,20 @@ export default function OwnerDesktop() {
             </svg>
             Settings
           </button>
+          {" "}
+          <button className={navClass('profile')} data-section="profile" onClick={() => go('profile')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+            </svg>
+            My profile
+          </button>
           <div style={{ marginTop: "auto", padding: "12px 6px 0", borderTop: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", color: "var(--text-dim)", padding: "4px 4px 10px" }}>
-              <span style={{ width: "26px", height: "26px", borderRadius: "50%", background: "var(--surface-2)", border: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "12px", color: "var(--blue-bright)" }}>R</span>
+            <div id="od-me" title="My profile" onClick={() => go('profile')} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", color: "var(--text-dim)", padding: "4px 4px 10px", cursor: "pointer" }}>
+              <Avatar size={26} />
               {" "}
               <span>
-                Owner
+                {S.me ? S.me.name : 'Owner'}
                 <span style={{ display: "block", fontSize: "9.5px", color: "var(--text-faint)" }}>RAD Playstation</span>
               </span>
             </div>
@@ -691,9 +700,14 @@ export default function OwnerDesktop() {
                   <div className="od-cardhead"><span className="h">QRIS payment</span></div>
                   <div className="od-cardbody"><QrisSettings /></div>
                 </div>
+              </div>
+            </div>
+            {/* ========== MY PROFILE ========== */}
+            <div className="od-panel" data-section="profile" style={{ display: panel('profile') }}>
+              <div className="od-grid od-2">
                 <div className="od-card">
-                  <div className="od-cardhead"><span className="h">Owner password</span></div>
-                  <div className="od-cardbody"><PasswordSettings /></div>
+                  <div className="od-cardhead"><span className="h">My profile</span></div>
+                  <div className="od-cardbody"><ProfileEditor role="owner" /></div>
                 </div>
               </div>
             </div>

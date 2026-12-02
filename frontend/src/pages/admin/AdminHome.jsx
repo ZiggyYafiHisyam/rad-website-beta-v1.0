@@ -5,7 +5,7 @@ import {
 } from '../../store';
 import { Page } from '../../components/Phone';
 import OperatorLayout from '../../components/OperatorNav';
-import { IMG } from '../../assets/images';
+import { OperatorBadge } from '../../components/Profile';
 import { BillingBox, NoticeList, LowStockList, PendingRequests, BookingRows, UpcomingBookingRows, RefundableRows } from '../../components/AdminParts';
 
 export default function AdminHome() {
@@ -32,10 +32,7 @@ export default function AdminHome() {
               <span style={{ color: "var(--text-faint)", fontWeight: "500", fontSize: "12px" }}>/ admin</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "var(--text-dim)" }}>
-              <img src={IMG["operator.jpg"]} style={{ width: "22px", height: "22px", borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)" }} />
-              {" "}
-              <span className="admin-operator-name">{S.activeOperator}</span>
-              {"\u00a0on duty "}
+              <OperatorBadge />
               <span className="btn sm ghost" style={{ marginLeft: "10px" }} onClick={() => signOut('admin')}>End shift</span>
             </div>
           </div>

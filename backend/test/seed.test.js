@@ -135,3 +135,59 @@ test('owner password: needs the current one, at least 4 characters', async () =>
   assert.equal((await call('POST', '/api/owner/password', { current: 'newpass', next: 'owner' }, o)).status, 200);
   assert.equal((await call('POST', '/api/auth/login', { role: 'owner', name: 'owner', password: 'owner' })).status, 200);
 });
+
+test('my profile: operator renames, sets a picture and changes password; the owner too', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const login = async (role, name, password) => (await call('POST', '/api/auth/login', { role, name, password })).json;
+  const zeke = (await login('operator', 'Zeke', 'Zeke')).token;
+  assert.equal((await call('PUT', '/api/me/name', { name: 'Qori' }, zeke)).status, 409);       // taken
+  assert.equal((await call('PUT', '/api/me/name', { name: 'x' }, zeke)).status, 400);          // too short
+  let r = await call('PUT', '/api/me/name', { name: '  Zeke   Putra ' }, zeke);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.name, 'Zeke Putra');
+  assert.equal(r.json.state.activeOperator, 'Zeke Putra');
+  assert.equal(r.json.state.me.name, 'Zeke Putra');
+  assert.ok(r.json.state.operatorNames.includes('Zeke Putra'));
+  /* the same token keeps working and already carries the new name */
+  r = await call('POST', '/api/operator/counter-orders', { method: 'Cash', items: [] }, zeke);
+  assert.equal(r.status, 400);   // rejected for the empty order, not for the sign-in
+  assert.equal((await call('GET', '/api/auth/me', undefined, zeke)).json.user.name, 'Zeke Putra');
+  assert.equal((await call('POST', '/api/auth/login', { role: 'operator', name: 'Zeke', password: 'Zeke' })).status, 401);
+  assert.ok((await login('operator', 'zeke putra', 'Zeke')).token);
+
+  r = await call('PUT', '/api/me/avatar', { image: 'data:image/png;base64,' + png }, zeke);
+  assert.equal(r.status, 200);
+  const url = r.json.state.me.avatar;
+  assert.match(url, /^\/api\/avatar\/\d+\?v=\d+$/);
+  const img = await fetch(base + url);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await call('PUT', '/api/me/avatar', { image: 'data:image/png;base64,AAAA' }, zeke)).status, 400);
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  assert.equal((await call('GET', '/api/state', undefined, owner)).json.state.ownerOperators.find((o) => o.name === 'Zeke Putra').avatar, url);
+  assert.equal((await call('DELETE', '/api/me/avatar', undefined, zeke)).json.state.me.avatar, null);
+  assert.equal((await fetch(base + url)).status, 404);
+
+  assert.equal((await call('POST', '/api/me/password', { current: 'nope', next: 'baru1' }, zeke)).status, 400);
+  assert.equal((await call('POST', '/api/me/password', { current: 'Zeke', next: 'baru1' }, zeke)).status, 200);
+  assert.ok((await login('operator', 'Zeke Putra', 'baru1')).token);
+
+  /* owner: rename changes the sign-in username */
+  r = await call('PUT', '/api/me/name', { name: 'Ziggy' }, owner);
+  assert.equal(r.json.state.me.role, 'owner');
+  assert.equal((await call('POST', '/api/auth/login', { role: 'owner', name: 'owner', password: 'owner' })).status, 401);
+  assert.ok((await login('owner', 'ziggy', 'owner')).token);
+  assert.equal((await call('PUT', '/api/me/name', { name: 'owner' }, owner)).status, 200);
+  assert.equal((await call('PUT', '/api/me/name', { name: 'x y' })).status, 401);
+});
+
+test('a deleted operator is signed out at once', async () => {
+  const login = async (role, name, password) => (await call('POST', '/api/auth/login', { role, name, password })).json;
+  const owner = (await login('owner', 'owner', 'owner')).token;
+  const mutya = (await login('operator', 'Mutya', 'Mutya')).token;
+  assert.equal((await call('GET', '/api/auth/me', undefined, mutya)).status, 200);
+  const ops = (await call('GET', '/api/state', undefined, owner)).json.state.ownerOperators.filter((o) => o.name !== 'Mutya');
+  assert.equal((await call('PUT', '/api/owner/operators', { rows: ops }, owner)).status, 200);
+  assert.equal((await call('GET', '/api/auth/me', undefined, mutya)).status, 401);
+  assert.equal((await call('POST', '/api/operator/notices/read', undefined, mutya)).status, 401);
+});

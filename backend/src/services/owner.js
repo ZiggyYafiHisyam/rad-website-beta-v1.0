@@ -1,5 +1,5 @@
 /* Owner-only management: accounts, members, rewards, stock, prices, feedback. */
-import { hashPassword, verifyPassword } from '../auth.js';
+import { hashPassword } from '../auth.js';
 import { setSettingValue } from '../db.js';
 import { audit, notice, memberByPhone } from './core.js';
 import {
@@ -33,14 +33,8 @@ export async function saveOperators(db, rows) {
       }
     }
     await db.run("DELETE FROM users WHERE role='operator' AND NOT (id = ANY(?::int[]))", keep);
+    await db.run("DELETE FROM files WHERE name LIKE 'avatar:%' AND substring(name from 8)::int NOT IN (SELECT id FROM users)");
   });
-}
-
-export async function changeOwnerPassword(db, ownerId, current, next) {
-  const u = (await db.get("SELECT * FROM users WHERE id=? AND role='owner'", ownerId));
-  if (!u || !verifyPassword(current, u.pass_hash)) throw bad('Current password is wrong');
-  if (String(next || '').length < 4) throw bad('New password needs at least 4 characters');
-  (await db.run('UPDATE users SET pass_hash=? WHERE id=?', hashPassword(next), u.id));
 }
 
 /* ---------- members ---------- */
