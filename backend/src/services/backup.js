@@ -36,11 +36,17 @@ export function backupFileName() {
   return 'rad-backup-' + q.y + '-' + pad(q.m) + '-' + pad(q.d) + '-' + pad(q.h) + pad(q.min) + '.json';
 }
 
-/* BACKUP_KEY (Vercel env, 24+ characters) unlocks GET /api/backup; unset = off */
-export function backupKeyOk(given) {
-  const want = process.env.BACKUP_KEY || '';
-  if (want.length < 24 || !given) return false;
-  const a = crypto.createHash('sha256').update(String(given)).digest();
+/* BACKUP_KEY (Vercel env, 24+ characters) unlocks GET /api/backup; unset = off.
+   Spaces / quotes around either copy (easy to paste by accident) are ignored. */
+const cleanKey = (k) => String(k || '').trim().replace(/^["']+|["']+$/g, '').trim();
+export function backupKeyStatus(given) {
+  const want = cleanKey(process.env.BACKUP_KEY);
+  if (!want) return 'off';
+  if (want.length < 24) return 'short';
+  const got = cleanKey(given);
+  if (!got) return 'missing';
+  const a = crypto.createHash('sha256').update(got).digest();
   const b = crypto.createHash('sha256').update(want).digest();
-  return crypto.timingSafeEqual(a, b);
+  return crypto.timingSafeEqual(a, b) ? 'ok' : 'wrong';
 }
+export const backupKeyOk = (given) => backupKeyStatus(given) === 'ok';

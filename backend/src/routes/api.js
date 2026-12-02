@@ -18,7 +18,7 @@ import * as profile from '../services/profile.js';
 import { logVisit } from '../visits.js';
 import { startShift, endShift } from '../services/shift.js';
 import { resetTransactions } from '../services/reset.js';
-import { buildBackup, backupFileName, backupKeyOk } from '../services/backup.js';
+import { buildBackup, backupFileName, backupKeyStatus } from '../services/backup.js';
 import { HttpError, oneOf, str } from '../util.js';
 
 export default function api(db) {
@@ -49,7 +49,11 @@ export default function api(db) {
     res.send(JSON.stringify(data));
   };
   r.get('/backup', rateLimit(db, 'backup', 10, 60 * 60000), async (req, res) => {
-    if (!backupKeyOk(req.headers['x-backup-key'])) throw new HttpError(401, 'Backup key missing or wrong');
+    const k = backupKeyStatus(req.headers['x-backup-key']);
+    if (k === 'off') throw new HttpError(503, 'Automatic backups are off: BACKUP_KEY is not set on the server. Add it in Vercel (Production) and redeploy.');
+    if (k === 'short') throw new HttpError(503, 'Automatic backups are off: BACKUP_KEY on the server is shorter than 24 characters.');
+    if (k === 'missing') throw new HttpError(401, 'No backup key was sent (X-Backup-Key header).');
+    if (k === 'wrong') throw new HttpError(401, 'The backup key does not match BACKUP_KEY on the server.');
     await sendBackup(res);
   });
 

@@ -233,12 +233,18 @@ test('backup: owner download and key-protected robot endpoint; no password hashe
   assert.equal(bk.tables.rate_hits, undefined);
   assert.ok(!JSON.stringify(bk).includes('scrypt') && !/[0-9a-f]{32}:[0-9a-f]{128}/.test(JSON.stringify(bk)));
 
-  assert.equal((await call('GET', '/backup')).status, 401);   // BACKUP_KEY not set: off
-  process.env.BACKUP_KEY = 'k'.repeat(30);
+  const off = await call('GET', '/backup');   // BACKUP_KEY not set: off, and it says so
+  assert.equal(off.status, 503);
+  assert.match(off.json.error, /BACKUP_KEY is not set/);
+  process.env.BACKUP_KEY = 'short';
+  assert.match((await call('GET', '/backup')).json.error, /shorter than 24/);
+  process.env.BACKUP_KEY = '  "' + 'k'.repeat(30) + '"\n';   // pasted with quotes / spaces
+  assert.match((await call('GET', '/backup')).json.error, /No backup key/);
   try {
     const res = await fetch(base + '/backup', { headers: { 'X-Backup-Key': 'wrong' } });
     assert.equal(res.status, 401);
-    const ok = await fetch(base + '/backup', { headers: { 'X-Backup-Key': 'k'.repeat(30) } });
+    assert.match((await res.json()).error, /does not match/);
+    const ok = await fetch(base + '/backup', { headers: { 'X-Backup-Key': ' ' + 'k'.repeat(30) + ' ' } });
     assert.equal(ok.status, 200);
     assert.match(ok.headers.get('content-disposition'), /rad-backup-.*\.json/);
     assert.equal((await ok.json()).tables.rooms.length, 8);
