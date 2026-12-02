@@ -15,9 +15,27 @@ export function billedHours(sec) {
   return Math.max(1, Math.ceil(Math.max(0, sec || 0) / 3600));
 }
 
+/* Hours / minutes / seconds on the shop's clock (Asia/Jakarta), whatever time
+   zone the device is set to — so receipts and summaries match the server. */
+const SHOP_TZ = 'Asia/Jakarta';
+let shopFmt = null;
+try { shopFmt = new Intl.DateTimeFormat('en-GB', { timeZone: SHOP_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); } catch (e) { /* very old browser: device time */ }
+export function shopTime(d) {
+  d = d || new Date();
+  if (shopFmt) {
+    try {
+      const o = {};
+      shopFmt.formatToParts(d).forEach((p) => { o[p.type] = +p.value; });
+      return { h: o.hour % 24, m: o.minute, s: o.second };
+    } catch (e) { /* fall through */ }
+  }
+  return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() };
+}
+
 export function billingFormatClock(d) {
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
-  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const t = shopTime(d);
+  return pad(t.h) + ':' + pad(t.m);
 }
 
 export function billingFormatDuration(sec) {

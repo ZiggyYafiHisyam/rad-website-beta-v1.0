@@ -18,7 +18,7 @@ import {
   ownerCloseRewardEditor, ownerEditorAddReward, ownerEditorRemoveReward, ownerSaveRewards,
   chargeClose, chargeStep, chargeConfirm, chargeFits, addonFree,
   payCancel, paySelect, payConfirm, payTotal, payMemberSearchSet, payMemberHits, payMemberAttach, payMemberClear,
-  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose
+  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift
 } from '../store';
 import DocBody, { RefundDoc } from './DocBody';
 
@@ -876,11 +876,13 @@ function DocModal() {
       <div style={{ width: "400px", maxHeight: "90vh", overflowY: "auto", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: "14px", padding: "22px" }}>
         <div className="row" style={{ marginBottom: "2px" }}>
           <div className="h-title" id="doc-title" style={{ fontSize: "16px" }}>{d.title}</div>
-          <span style={closeX} onClick={docClose}>×</span>
+          {d.endsShift ? null : <span style={closeX} onClick={docClose}>×</span>}
         </div>
         <div id="doc-note" style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>{d.note}</div>
         <div id="doc-body"><DocBody body={d.body} /></div>
-        <div className="btn ghost" style={{ marginTop: "16px" }} onClick={docClose}>Done</div>
+        {d.endsShift
+          ? <div className="btn primary" id="doc-end-shift" style={{ marginTop: "16px" }} onClick={() => { docClose(); endShift(); }}>End shift & log out</div>
+          : <div className="btn ghost" style={{ marginTop: "16px" }} onClick={docClose}>Done</div>}
       </div>
     </div>
   );

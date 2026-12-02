@@ -3,7 +3,7 @@
    views render the same component. */
 import {
   useStore, rupiah, statShort, priceFor, billingFormatDuration, MEMBER_POINT_CAP, HIST_DATES, statMonths,
-  personalAmount, chargeTotal, liveBooked, ownerOpenSession, billedHours,
+  personalAmount, chargeTotal, liveBooked, ownerOpenSession, billedHours, shopTime,
   statPickMonth, statMonthByIdx, STAT_RANGE_OPTS, statRangeActive, statOpenDatePicker, statSetRange, statExportPdf, statExportCsv,
   statAttentionRows, statChartGeometry, ownerGo,
   refundPending, refundDecideOpen, refundById, refundForReceipt, docOpen,
@@ -35,9 +35,9 @@ export function liveFloor(S) {
 }
 
 export function liveClock() {
-  const d = new Date();
+  const t = shopTime();
   const p = (n) => (n < 10 ? '0' + n : '' + n);
-  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  return p(t.h) + ':' + p(t.m) + ':' + p(t.s);
 }
 
 export function LiveRoomCards() {

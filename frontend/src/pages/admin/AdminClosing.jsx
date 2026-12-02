@@ -22,7 +22,8 @@ export default function AdminClosing() {
             </div>
           </div>
           <div className="desktop-body" style={{ maxWidth: "640px" }}>
-            <div className="h-title" style={{ marginBottom: "4px" }}>Shift closing — 16 Sep 2026</div>
+            {/* today's date in the shop's time zone, from the server (refreshes with every update) */}
+            <div className="h-title" id="close-date" style={{ marginBottom: "4px" }}>{'Shift closing — ' + (S.today || '')}</div>
             <div style={{ fontSize: "11px", color: "var(--text-faint)", marginBottom: "18px" }}>You only fill in what you counted. Everything else is calculated by the system.</div>
             <div className="card" style={{ marginBottom: "18px" }}>
               <div className="row" style={{ marginBottom: "12px" }}>

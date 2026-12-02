@@ -69,6 +69,7 @@ export async function closeShift() {
       disc: (cashAct - f.cash) + (qrisAct - f.qris), total: f.total, refunds: f.refunds,
       snackGaps: sf.gaps, snackGapValue: sf.value
     };
-    docOpen('Shift summary — ' + shift.by, { kind:'shift', s:shift }, 'Photograph this screen for your own record. A copy is already in the owner’s transaction history.');
+    S.closeCashActual = ''; S.closeQrisActual = ''; S.closeSnackCount = {};
+    docOpen('Shift summary — ' + shift.by, { kind:'shift', s:shift }, 'Photograph this screen for your own record. A copy is already in the owner’s transaction history.', { endsShift: true });
   });
 }

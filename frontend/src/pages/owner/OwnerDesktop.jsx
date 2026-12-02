@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import {
   useStore, showPage, statSetGrain, ownerFeedbackMarkRead, ownerOpenAddonEditor, ownerOpenOperatorEditor,
-  ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, signOut, setMemberSearch,
+  ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, signOut, shopTime, setMemberSearch,
   OWNER_SECTION_HEAD, HIST_DATES, rupiah, statShort, closeFigures, statFigures, statMonthFigures, useOwnerStats,
   statAttentionRows, refundPending, lowSnacks
 } from '../../store';
@@ -78,7 +78,7 @@ export default function OwnerDesktop() {
   const head = OWNER_SECTION_HEAD[section] || OWNER_SECTION_HEAD.stats;
 
   /* ---------- Overview: today's picture, built from live state ---------- */
-  const hr = new Date().getHours();
+  const hr = shopTime().h;
   const greeting = (hr < 11 ? 'Good morning' : (hr < 15 ? 'Good afternoon' : 'Good evening')) + ', ' + ((S.me && S.me.name) || 'Owner');
   const t = closeFigures();
   const lf = liveFloor(S);
