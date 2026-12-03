@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  useStore, operatorRequestMember, orderOpen, showPage, rupiah, signedRupiah, closeFigures, closeDiscrepancy,
+  useStore, operatorRequestMember, orderOpen, showPage, rupiah, signedRupiah, todayRevenue, closeDiscrepancy,
   refundPending, todaysReceipts, BILLING_BOXES
 } from '../../store';
 import { Page } from '../../components/Phone';
@@ -12,8 +12,8 @@ export default function AdminHome() {
   const S = useStore();
   const [reqName, setReqName] = useState('');
   const [reqPhone, setReqPhone] = useState('');
-  /* DASHBOARD METRICS — the same figures the operator reconciles at closing */
-  const f = closeFigures();
+  /* DASHBOARD METRICS — today's revenue (the business day rolls over at 03:00) */
+  const f = todayRevenue();
   let active = 0;
   Object.keys(S.billingState).forEach((k) => { if (S.billingState[k].running) active++; });
   const full = active >= S.LIVE_ROOMS.length;

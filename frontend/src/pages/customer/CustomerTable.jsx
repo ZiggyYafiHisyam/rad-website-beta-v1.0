@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import {
-  useStore, bookAndPay, custIdMode, custMemberCheck, showPage, rupiah, TV_SLOTS, tvIsAvailable, selectSlot, selectMethod,
+  useStore, bookAndPay, custIdMode, custMemberCheck, showPage, rupiah, tvSlots, slotHourLabel, tvIsAvailable, selectSlot, selectMethod,
   roomIdFromParam, selectRoom, custRateFor, liveRoomById, ROOM_META,
   tvGalleryShow, custSetField, tvCalcPrice, tvAddonTotal, tvAddonCount, tvActiveConsole, tvAddonFits, tvSetAddon,
   addonFree, pointsFor, memberHeadroom, MEMBER_POINT_CAP, priceFor, custActiveDate, custPickDate
@@ -121,12 +121,13 @@ export default function CustomerTable() {
   const addonCount = tvAddonCount();
   const hasRange = S.tvRangeStart !== null;
   const hours = hasRange ? (S.tvRangeEnd - S.tvRangeStart) + 1 : 0;
-  const startLabel = hasRange ? (10 + S.tvRangeStart) + '.00' : '';
-  const endLabel = hasRange ? (10 + S.tvRangeEnd + 1) + '.00' : '';
+  const open = S.bookingRules.openHour || 10;
+  const startLabel = hasRange ? slotHourLabel(open + S.tvRangeStart) : '';
+  const endLabel = hasRange ? slotHourLabel(open + S.tvRangeEnd + 1) : '';
   const playDate = custActiveDate();
   const dateObj = S.bookingDates.find((d) => d.date === playDate);
   const dateLabel = dateObj ? dateObj.label : '';
-  const grace = S.bookingRules.graceMin || 15;
+  const grace = S.bookingRules.graceMin || 5;
   const roomAmt = hasRange ? tvCalcPrice(hours) : 0;
   /* Running total strip — same rules as tvRenderSlots() */
   let totalShown, addonsShown, addonsLabel = '', addonsPrice = '', hoursLabel = '', priceLabel = '';
@@ -187,12 +188,13 @@ export default function CustomerTable() {
           <div className="step-hint">Pilih tanggal, lalu tap jam mulai dan jam selesai. Booking bisa sampai {S.bookingRules.daysAhead} hari ke depan.</div>
           <DateChips />
           <div id="tv-slot-grid" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "7px", marginBottom: "9px" }}>
-            {TV_SLOTS.map((sl) => {
+            {tvSlots().map((sl) => {
               const inRange = S.tvRangeStart !== null && sl.idx >= S.tvRangeStart && sl.idx <= S.tvRangeEnd;
               const status = tvIsAvailable(sl.idx) ? 'available' : 'booked';
               return (
                 <div key={sl.idx} className={'pill ' + status + ' slot-btn' + (inRange ? ' selected' : '')} data-idx={sl.idx}
-                  onClick={status === 'available' ? () => selectSlot(sl.idx) : undefined}>{sl.label}</div>
+                  title={sl.night ? 'Tengah malam — masih malam tanggal ini' : undefined}
+                  onClick={status === 'available' ? () => selectSlot(sl.idx) : undefined}>{sl.label}{sl.night ? ' 🌙' : ''}</div>
               );
             })}
           </div>

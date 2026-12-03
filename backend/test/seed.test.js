@@ -51,7 +51,8 @@ test('a fresh database holds only the units — no sample data anywhere', async 
   }
   assert.deepEqual(st.billingState, {});
   assert.equal(st.liveCollectedToday, 0);
-  assert.deepEqual(st.closeSeed, { cash: 0, qris: 0 });
+  assert.deepEqual([st.closeExpect.cash, st.closeExpect.qris, st.closeExpect.float], [0, 0, 0]);
+  assert.deepEqual([st.bookingRules.openHour, st.bookingRules.lastStartHour, st.bookingRules.closeLabel, st.bookingRules.graceMin], [10, 24, '02.30', 5]);
   const s = (await call('GET', '/api/owner/stats', undefined, o.token)).json.data;
   assert.deepEqual(s.days, []);
 });

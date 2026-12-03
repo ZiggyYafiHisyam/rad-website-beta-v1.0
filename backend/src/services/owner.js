@@ -1,9 +1,10 @@
 /* Owner-only management: accounts, members, rewards, stock, prices, feedback. */
 import { hashPassword } from '../auth.js';
-import { setSettingValue } from '../db.js';
+import { setSettingValue, loadShopRules } from '../db.js';
 import { audit, notice, memberByPhone } from './core.js';
 import {
-  MEMBER_POINT_CAP, bad, conflict, notFound, str, int, oneOf, arr, digits, rupiah, fmtDate
+  MEMBER_POINT_CAP, bad, conflict, notFound, str, int, oneOf, arr, digits, rupiah, fmtDate,
+  DAY_START_HOUR, MAX_CLOSE_MIN, minutesLabel, hourLabel
 } from '../util.js';
 
 const PLACEHOLDER = '••••••';
@@ -188,4 +189,44 @@ export async function feedbackDone(db, id) {
 }
 export async function feedbackMarkRead(db) {
   (await db.run('UPDATE feedbacks SET done=1 WHERE pinned=0 AND done=0'));
+}
+
+/* ---------- shop hours & money (Owner → Settings) ----------
+   body: { openHour: 10, lastStart: '00:00', close: '02:30', graceMin: 5, drawerFloat: 200000 }
+   Times after midnight belong to the same night (business day 03:00 → 03:00). */
+const toBizMin = (hhmm, what) => {
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m || +m[1] > 23 || +m[2] > 59) throw bad(what + ' must look like 02:30');
+  const h = +m[1] < DAY_START_HOUR ? +m[1] + 24 : +m[1];   // 00:00–02:59 = that same night
+  return h * 60 + +m[2];
+};
+
+export async function saveShopRules(db, body) {
+  const b = body || {};
+  const openHour = int(b.openHour, 'Opening hour', { min: 6, max: 14 });
+  const closeMin = toBizMin(b.close, 'Closing time');
+  if (closeMin > MAX_CLOSE_MIN) throw bad('Closing can be 02:30 at the latest.');
+  if (closeMin < (openHour + 4) * 60) throw bad('Closing must be at least 4 hours after opening.');
+  const lastMin = toBizMin(b.lastStart, 'Last booking time');
+  if (lastMin % 60) throw bad('Bookings start on the hour — e.g. 00:00.');
+  const lastStartHour = lastMin / 60;
+  if (lastStartHour < openHour) throw bad('The last booking must start after opening.');
+  if (lastMin + 60 > closeMin) throw bad('The last booking (1 jam) must end before closing at ' + minutesLabel(closeMin) + '.');
+  const graceMin = int(b.graceMin, 'No-show minutes', { min: 1, max: 60 });
+  const drawerFloat = int(b.drawerFloat, 'Starting cash', { min: 0, max: 100000000 });
+  const before = await loadShopRules(db);
+  const vals = { open_hour: openHour, last_start_hour: lastStartHour, close_min: closeMin, noshow_grace_min: graceMin, drawer_float: drawerFloat };
+  for (const [k, v] of Object.entries(vals)) await setSettingValue(db, k, v);
+  await loadShopRules(db);
+  const changed = [];
+  if (before.openHour !== openHour || before.lastStartHour !== lastStartHour || before.closeMin !== closeMin) {
+    changed.push('hours ' + hourLabel(openHour) + '–' + minutesLabel(closeMin).replace(':', '.') + ', last booking ' + hourLabel(lastStartHour));
+  }
+  if (before.graceMin !== graceMin) changed.push('no-show after ' + graceMin + ' min');
+  if (before.drawerFloat !== drawerFloat) changed.push('starting cash ' + rupiah(drawerFloat));
+  if (changed.length) {
+    await notice(db, 'Shop settings changed', changed.join(' · ') + '.', 'All operators');
+    await audit(db, 'Owner', 'Settings — ' + changed.join(' · '));
+  }
+  return changed;
 }

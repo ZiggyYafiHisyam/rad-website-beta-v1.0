@@ -21,6 +21,20 @@ function MethodPill({ method }) {
 /* receiptHtml() */
 export function ReceiptDoc({ rec }) {
   if (rec.kind === 'counter') return <CounterReceiptDoc rec={rec} />;
+  if (rec.kind === 'prepaid') {
+    return (
+      <>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "10px" }}>{rec.id} · {rec.at} · {rec.by}</div>
+        <Line k="Type" v="QRIS prepayment (booking)" kStyle={faint} />
+        <Line k="TV / Room" v={rec.room} kStyle={faint} />
+        <Line k="Customer" v={rec.cust} kStyle={faint} />
+        <div style={{ fontSize: "11px", color: "var(--text-dim)", padding: "6px 0" }}>{rec.note}</div>
+        <Line total k="Paid in advance" v={rupiah(rec.total)} vStyle={bigNum} />
+        <Line k="Paid by" v={<MethodPill method="QRIS" />} kStyle={faint} />
+      </>
+    );
+  }
+  const billed = rec.roomAmt + rec.charges.reduce((t, c) => t + c.qty * c.price, 0);
   return (
     <>
       <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "10px" }}>{rec.id} · {rec.at} · {rec.by}</div>
@@ -30,8 +44,14 @@ export function ReceiptDoc({ rec }) {
       {rec.charges.map((c, i) => (
         <Line key={i} k={(c.kind === 'snack' ? 'Snack' : 'Add-on') + ' · ' + c.name + ' ×' + c.qty} v={rupiah(c.qty * c.price)} kStyle={dim} />
       ))}
-      <Line total k="Total payment" v={rupiah(rec.total)} vStyle={bigNum} />
-      <Line k="Paid by" v={<MethodPill method={rec.method} />} kStyle={faint} />
+      {rec.prepaid ? (
+        <>
+          <Line k="Bill" v={rupiah(billed)} kStyle={faint} />
+          <Line k={'Prepaid via QRIS' + (rec.prepaidRef ? ' · ' + rec.prepaidRef : '')} v={'−' + rupiah(rec.prepaid)} kStyle={{ color: "var(--green)" }} vStyle={{ color: "var(--green)" }} />
+        </>
+      ) : null}
+      <Line total k={rec.prepaid ? 'Paid now' : 'Total payment'} v={rupiah(rec.total)} vStyle={bigNum} />
+      <Line k="Paid by" v={rec.total ? <MethodPill method={rec.method} /> : 'Fully prepaid'} kStyle={faint} />
       {rec.memberName ? (
         <>
           <Line k="Member" v={rec.memberName + ' · ' + rec.memberPhone} kStyle={faint} />
@@ -96,14 +116,20 @@ export function ShiftDoc({ s }) {
   function money(n) { return (n < 0 ? '-' : '') + rupiah(Math.abs(n)); }
   return (
     <>
-      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "10px" }}>{s.id} · {s.at} · operator {s.by}</div>
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "10px" }}>{s.id} · {s.at} · operator {s.by}{s.since ? ' · covers since ' + s.since : ''}</div>
+      {s.float ? <Line k="Starting cash in drawer" v={rupiah(s.float)} kStyle={faint} /> : null}
       <Line k="Cash in cashier · counted" v={rupiah(s.cashActual)} kStyle={faint} />
       <Line k="Cash expected · system" v={rupiah(s.cashExpected)} kStyle={faint} />
       <Line k="QRIS on GoPay merchant" v={rupiah(s.qrisActual)} kStyle={faint} />
       <Line k="QRIS expected · system" v={rupiah(s.qrisExpected)} kStyle={faint} />
       <Line k="Discrepancy" v={money(s.disc)} vStyle={{ color: s.disc === 0 ? "var(--green)" : "var(--red)" }} />
       {s.refunds ? <Line k="Refunds paid out · owner-approved" v={'-' + rupiah(s.refunds)} kStyle={faint} vStyle={{ color: "var(--red)" }} /> : null}
-      <Line total k="Total revenue today" v={rupiah(s.total)} vStyle={bigNum} />
+      <Line total k="Taken this shift" v={rupiah(s.total)} vStyle={bigNum} />
+      {s.disc !== 0 && s.resolved !== undefined ? (
+        <div style={{ fontSize: "10.5px", marginTop: "6px", color: s.resolved ? "var(--green)" : "var(--amber)" }}>
+          {s.resolved ? 'Gap resolved by ' + s.resolvedBy + (s.resolvedAt ? ' · ' + s.resolvedAt : '') + ' — ' + s.resolvedNote : 'Gap not resolved yet — the owner settles it under Transactions.'}
+        </div>
+      ) : null}
       <div style={{ ...groupHead, margin: "14px 0 2px" }}>Snack count</div>
       {!s.snackGaps.length
         ? <Line k="All items match the system" v="Rp 0" kStyle={dim} vStyle={{ color: "var(--green)" }} />

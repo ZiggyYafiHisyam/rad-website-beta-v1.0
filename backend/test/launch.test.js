@@ -74,7 +74,7 @@ test('public booking lookup masks the phone number and shows the no-show rule', 
   assert.equal(g.json.data.wa, '0813-****-1234');
   assert.equal(g.json.data.name, 'Sinta M. P.');
   assert.equal(g.json.data.status, 'pending');
-  assert.equal(g.json.data.validUntil, '13.15');    // 13.00 slot + 15 min grace
+  assert.equal(g.json.data.validUntil, '13.05');    // 13.00 slot + 5 min grace (default)
 });
 
 test('no-show release frees the slot, logs it, and the booking reads as expired', async () => {

@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, setSecret } from './auth.js';
-import { fmtDate, fmtCompact, parts, slotTs } from './util.js';
+import { fmtDate, fmtCompact, parts, slotTs, RULE_DEFAULTS, setRules, bizDate, todayStr } from './util.js';
 
 /* BIGINT (timestamps, COUNT) and NUMERIC (SUM) arrive as strings by default */
 pg.types.setTypeParser(20, (v) => parseInt(v, 10));
@@ -171,6 +171,24 @@ DO $$ BEGIN
     ALTER TABLE bookings ADD COLUMN paid_ts BIGINT;
     ALTER TABLE bookings ADD COLUMN paid_by TEXT;
   END IF;
+  /* prepaid QRIS: the receipt written when the payment was confirmed, carried
+     onto the session so checkout only charges what is left */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='bookings' AND column_name='prepaid_ref') THEN
+    ALTER TABLE bookings ADD COLUMN prepaid_ref TEXT;
+    ALTER TABLE sessions ADD COLUMN prepaid INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN prepaid_ref TEXT;
+    ALTER TABLE receipts ADD COLUMN prepaid INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE receipts ADD COLUMN prepaid_ref TEXT;
+  END IF;
+  /* shift closings: what the count covered (since the previous closing, plus
+     the float) and how the owner resolved a gap */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shifts' AND column_name='since_ts') THEN
+    ALTER TABLE shifts ADD COLUMN since_ts BIGINT;
+    ALTER TABLE shifts ADD COLUMN float INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE shifts ADD COLUMN resolved_ts BIGINT;
+    ALTER TABLE shifts ADD COLUMN resolved_by TEXT;
+    ALTER TABLE shifts ADD COLUMN resolved_note TEXT;
+  END IF;
 END $$;
 
 /* Uploaded images (the shop's QRIS, profile pictures). Small, so they live in the database */
@@ -320,7 +338,7 @@ async function seedDemo(db) {
     'Price update — Lounge Room', 'Lounge Room is Rp 120.000 / jam. Quote the new rate at the counter.', 'All operators', when(1, '09:20'));
 
   /* today's bookings */
-  const today = fmtDate(Date.now()), compact = fmtCompact(Date.now());
+  const today = todayStr(), compact = fmtCompact(Date.now());
   const bk = (code, box, room, cust, phone, hour, hours, method, member, total, at) => db.run(`INSERT INTO bookings
     (code,box_id,room,cust,phone,time,hours,method,member_phone,total,date,status,ts,slot_ts)
     VALUES (?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?)`, code, box, room, cust, phone, hour + ':00', hours, method, member, total, today, at, slotTs(today, hour));
@@ -332,7 +350,7 @@ async function seedDemo(db) {
   const rec = (seq, day, hhmm, room, cust, hours, roomAmt, charges, total, method, by, note, reason) => {
     const ts = when(day, hhmm);
     return db.run(`INSERT INTO receipts (seq,date,ts,room,cust,hours,room_amt,charges,total,method,by,note,reason)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, fmtDate(ts), ts, room, cust, hours, roomAmt, JSON.stringify(charges), total, method, by, note, reason);
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, bizDate(ts), ts, room, cust, hours, roomAmt, JSON.stringify(charges), total, method, by, note, reason);
   };
   await rec(1039, 0, '19:55', 'TV 2', 'Rizky', 2, 95000, [{ name: 'Pucuk', qty: 1, price: 6000, kind: 'snack' }], 101000, 'Cash', 'Qori', 'selesai · 2 jam penuh', null);
   await rec(1040, 0, '18:20', 'TV 5', 'Nabila', 1, 45000, [{ name: 'Extra controller (PS 4)', qty: 1, price: 5000, kind: 'addon' }], 50000, 'QRIS', 'Qori', 'selesai · 1 jam penuh', null);
@@ -341,14 +359,14 @@ async function seedDemo(db) {
 
   const rts = when(0, '18:34');
   await db.run(`INSERT INTO refunds (seq,rec_id,date,ts,room,cust,paid,amount,method,reason,by,status)
-    VALUES (302,'RCP-1040',?,?, 'TV 5','Nabila',50000,50000,'QRIS',?,?, 'pending')`, fmtDate(rts), rts, 'Stick PS 4 rusak 20 menit, customer batal main', 'Qori');
+    VALUES (302,'RCP-1040',?,?, 'TV 5','Nabila',50000,50000,'QRIS',?,?, 'pending')`, bizDate(rts), rts, 'Stick PS 4 rusak 20 menit, customer batal main', 'Qori');
   const sts = when(1, '23:40');
   await db.run(`INSERT INTO shifts (seq,date,ts,by,cash_expected,cash_actual,qris_expected,qris_actual,disc,total)
-    VALUES (200,?,?, 'Mutya',310000,310000,276000,276000,0,586000)`, fmtDate(sts), sts);
+    VALUES (200,?,?, 'Mutya',310000,310000,276000,276000,0,586000)`, bizDate(sts), sts);
 
   const aud = (prefix, seq, day, room, admin, action, type, reason, booked, started, runEdit, snacks, cust, phone) => {
     const ts = when(day, booked);
-    const d = fmtDate(ts);
+    const d = bizDate(ts);
     return db.run(`INSERT INTO audit_log (ref,date,ts,room,admin,action,type,reason,booked,started,run_edit,snacks,cust,phone)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, prefix + '-' + fmtCompact(ts) + '-' + seq, d, ts, room, admin, action, type, reason,
     d + ' · ' + booked, started ? d + ' · ' + started : '', runEdit, snacks, cust, phone);
@@ -359,11 +377,28 @@ async function seedDemo(db) {
   for (const t of [['19:30', 'Lounge Room', 'Andi', 'booking confirmed for 21:00', 120000, 'QRIS', 'Mutya'],
     ['19:55', 'TV 2', 'Rizky', '2 jam · paid', 95000, 'Cash', 'Qori']]) {
     const ts = when(0, t[0]);
-    await db.run('INSERT INTO live_txns (date,ts,room,cust,detail,amt,method,by) VALUES (?,?,?,?,?,?,?,?)', fmtDate(ts), ts, ...t.slice(1));
+    await db.run('INSERT INTO live_txns (date,ts,room,cust,detail,amt,method,by) VALUES (?,?,?,?,?,?,?,?)', bizDate(ts), ts, ...t.slice(1));
   }
   for (const f of [[3, 'Lounge Room AC kurang dingin pas rame'], [2, 'Would love more snack options'], [1, 'Table 3 controller drifts a bit']]) {
     await db.run('INSERT INTO feedbacks (ts,text) VALUES (?,?)', when(f[0], '15:00'), f[1]);
   }
+}
+
+/* ---------- shop rules (Owner → Settings → Shop hours & money) ---------- */
+const RULE_KEYS = { openHour: 'open_hour', lastStartHour: 'last_start_hour', closeMin: 'close_min', graceMin: 'noshow_grace_min', drawerFloat: 'drawer_float' };
+
+/* Read the owner's settings into util.RULES (one small query; every request) */
+export async function loadShopRules(db) {
+  const rows = await db.all('SELECT key,value FROM settings WHERE key = ANY(?)', Object.values(RULE_KEYS));
+  const got = {};
+  rows.forEach((r) => { got[r.key] = r.value; });
+  const out = {};
+  for (const [k, key] of Object.entries(RULE_KEYS)) {
+    const n = parseInt(got[key], 10);
+    out[k] = Number.isInteger(n) ? n : RULE_DEFAULTS[k];
+  }
+  setRules(out);
+  return out;
 }
 
 export async function getSetting(db, key) {
@@ -382,6 +417,13 @@ async function prepare(db, { reset = false, demo } = {}) {
     await t.query(SCHEMA);
     const n = await t.get('SELECT COUNT(*) AS c FROM users');
     if (!n.c) await seed(t, demo === undefined ? {} : { demo });
+    /* shop rules any database is missing (older ones carry their opening cash over) */
+    const oldFloat = await getSetting(t, 'close_seed_cash');
+    const defaults = { ...RULE_DEFAULTS, drawerFloat: parseInt(oldFloat, 10) || RULE_DEFAULTS.drawerFloat };
+    for (const [k, key] of Object.entries(RULE_KEYS)) {
+      await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(defaults[k]));
+    }
+    await loadShopRules(t);
     /* Token signing secret: AUTH_SECRET if set, otherwise generated once and
        kept in the database so every instance signs with the same key */
     let secret = process.env.AUTH_SECRET || await getSetting(t, 'auth_secret');

@@ -12,18 +12,26 @@ export function closeParse(v) {
   return parseInt(s, 10);
 }
 
+/* What the drawer and the QRIS app should hold now — worked out by the server
+   for the money taken since the previous closing, plus the starting cash */
 export function closeFigures() {
-  let cash = S.closeSeed.cash, qris = S.closeSeed.qris;
+  const e = S.closeExpect;
+  if (!e) return { cash:0, qris:0, total:0, float:0, cashIn:0, qrisIn:0, payments:0, refundCash:0, refundQris:0, refunds:0, sinceLabel:'' };
+  return e;
+}
+
+/* Today's revenue (business day 03:00 → 03:00): every receipt of today minus
+   approved refunds — independent of closings */
+export function todayRevenue() {
+  let cash = 0, qris = 0;
   (S.ownerReceipts || []).forEach((r) => {
     if ((r.date || HIST_DATES[0]) !== HIST_DATES[0]) return;
     if (r.method === 'Cash') cash += r.total; else qris += r.total;
   });
-  /* Approved refunds have physically left the drawer, so the operator's count
-     should match a figure that already has them taken out */
   const rc = refundApprovedTotal('Cash', HIST_DATES[0]);
   const rq = refundApprovedTotal('QRIS', HIST_DATES[0]);
   cash -= rc; qris -= rq;
-  return { cash:cash, qris:qris, total:cash + qris, refundCash:rc, refundQris:rq, refunds:rc + rq };
+  return { cash:cash, qris:qris, total:cash + qris };
 }
 
 export function closeSnackFigures() {
@@ -66,7 +74,7 @@ export async function closeShift() {
     const shift = {
       id: 'SHIFT-' + seq, date: HIST_DATES[0], by: S.activeOperator, at: HIST_DATES[0] + ' · ' + billingFormatClock(new Date()),
       cashExpected: f.cash, cashActual: cashAct, qrisExpected: f.qris, qrisActual: qrisAct,
-      disc: (cashAct - f.cash) + (qrisAct - f.qris), total: f.total, refunds: f.refunds,
+      disc: (cashAct - f.cash) + (qrisAct - f.qris), total: f.total, refunds: f.refunds, float: f.float, since: f.sinceLabel,
       snackGaps: sf.gaps, snackGapValue: sf.value
     };
     S.closeCashActual = ''; S.closeQrisActual = ''; S.closeSnackCount = {};

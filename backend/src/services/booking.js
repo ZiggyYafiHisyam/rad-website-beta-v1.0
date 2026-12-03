@@ -1,10 +1,10 @@
 /* Customer-facing booking + member lookup. Prices are computed here, never
    trusted from the browser. */
-import { takenSlots } from './snapshot.js';
+import { takenSlots, bookingHour } from './snapshot.js';
 import { releaseNoShows } from './noshow.js';
 import { roomOrThrow, addonFits, addonFree, memberByPhone, pointsFor } from './core.js';
 import {
-  MEMBER_POINT_CAP, OPEN_HOUR, SLOT_COUNT, NO_SHOW_GRACE_MIN, MAX_PENDING_PER_PHONE,
+  MEMBER_POINT_CAP, MAX_PENDING_PER_PHONE, RULES, slotCount, hourLabel,
   atLabel, bad, conflict, notFound, str, int, oneOf, arr, digits, fmtClock, fmtCompact,
   todayStr, bookingDates, slotTs, priceFor, shortIdLabel
 } from '../util.js';
@@ -43,12 +43,12 @@ export async function createBooking(db, body) {
     const date = body.date ? str(body.date, 'Tanggal', { max: 20 }) : dates[0];
     if (dates.indexOf(date) === -1) throw bad('Tanggal booking harus antara hari ini dan ' + dates[dates.length - 1] + '.');
 
-    const startIdx = int(body.startIdx, 'Start time', { min: 0, max: SLOT_COUNT - 1 });
-    const endIdx = int(body.endIdx, 'End time', { min: startIdx, max: SLOT_COUNT - 1 });
+    const startIdx = int(body.startIdx, 'Start time', { min: 0, max: slotCount() - 1 });
+    const endIdx = int(body.endIdx, 'End time', { min: startIdx, max: slotCount() - 1 });
     const hours = endIdx - startIdx + 1;
     const taken = new Set((await takenSlots(db, date))[room.id] || []);
     for (let i = startIdx; i <= endIdx; i++) {
-      if (taken.has(i)) throw conflict('Jam ' + (OPEN_HOUR + i) + '.00 sudah tidak tersedia — pilih jam lain.');
+      if (taken.has(i)) throw conflict('Jam ' + hourLabel(RULES.openHour + i) + ' sudah tidak tersedia — pilih jam lain.');
     }
 
     const method = oneOf(body.method, 'Payment method', ['Cash di Lokasi', 'QRIS']);
@@ -87,13 +87,13 @@ export async function createBooking(db, body) {
     const roomAmt = priceFor(room.rate, hours);
     const total = roomAmt + addonTotal;
     const now = Date.now();
-    const startHour = OPEN_HOUR + startIdx;
+    const startHour = RULES.openHour + startIdx;            // 24 = 00.00 that night
     const start = slotTs(date, startHour);
     /* booking code carries the PLAY date; the daily number counts that date's bookings */
     const seq = (await db.get('SELECT COUNT(*) AS c FROM bookings WHERE date=?', date)).c + 1;
     const roomNo = String(room.sort + 1).padStart(2, '0');
-    const code = (method === 'QRIS' ? 'QRIS' : 'CASH') + roomNo + '-' + fmtCompact(start) + '-' + String(seq).padStart(3, '0');
-    const time = startHour + ':00';
+    const code = (method === 'QRIS' ? 'QRIS' : 'CASH') + roomNo + '-' + fmtCompact(slotTs(date, 12)) + '-' + String(seq).padStart(3, '0');
+    const time = hourLabel(startHour).replace('.', ':');      // '00:00' for a midnight slot
 
     const row = await db.get(`INSERT INTO bookings
       (code,box_id,room,cust,phone,time,hours,method,member_phone,note,addons,total,date,status,ts,slot_ts)
@@ -128,7 +128,7 @@ function maskName(n) {
 
 function bookingOut(b) {
   const lines = JSON.parse(b.addons);
-  const endHour = +b.time.split(':')[0] + b.hours;
+  const startHour = bookingHour(b);
   return {
     code: b.code, room: b.room, name: maskName(b.cust), wa: maskPhone(b.phone), note: b.note || '',
     hours: b.hours, total: b.total,
@@ -138,10 +138,11 @@ function bookingOut(b) {
     paid: !!b.paid_ts,             // QRIS: the operator confirmed the money arrived
     paidAt: b.paid_ts ? fmtClock(b.paid_ts).replace(':', '.') : '',
     date: b.date, dateLabel: shortIdLabel(b.date), today: b.date === todayStr(),
-    start: b.time.split(':')[0] + '.00', end: endHour + '.00',
+    start: hourLabel(startHour), end: hourLabel(startHour + b.hours),
+    afterMidnight: startHour >= 24,   // a slot at 00.00+ belongs to the night of `date`
     /* the no-show rule, as a clock time the customer can read */
-    validUntil: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000).replace(':', '.') : '',
-    graceMin: NO_SHOW_GRACE_MIN
+    validUntil: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + RULES.graceMin * 60000).replace(':', '.') : '',
+    graceMin: RULES.graceMin
   };
 }
 

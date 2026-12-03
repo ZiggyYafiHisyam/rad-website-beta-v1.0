@@ -62,7 +62,7 @@ export function BookingRows({ b }) {
         <tr><td>Nomor WA</td><td>{ok ? b.wa : '—'}</td></tr>
         <tr><td>Meja</td><td>{ok ? b.room : '—'}</td></tr>
         <tr><td>Tanggal</td><td>{ok ? (b.dateLabel || b.date) : '—'}</td></tr>
-        <tr><td>Jam</td><td>{ok ? b.start + '–' + b.end + ' (' + b.hours + ' jam)' : '—'}</td></tr>
+        <tr><td>Jam</td><td>{ok ? b.start + '–' + b.end + ' (' + b.hours + ' jam)' + (b.afterMidnight ? ' · lewat tengah malam' : '') : '—'}</td></tr>
         <tr><td>Add-ons</td><td className="receipt-addons">{ok ? b.addons : '—'}</td></tr>
         <tr><td>Notes</td><td>{ok && b.note ? b.note : '—'}</td></tr>
         <tr className="receipt-member-row" style={{ display: S.receipt.member ? undefined : "none" }}>

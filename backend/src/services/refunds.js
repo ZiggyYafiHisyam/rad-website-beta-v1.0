@@ -1,7 +1,7 @@
 /* Refunds: operator requests, owner decides. Nothing touches revenue, the
    drawer or the statistics until the owner approves. */
 import { audit, liveTxn, notice, memberDeduct } from './core.js';
-import { bad, conflict, notFound, str, int, rupiah, fmtDate } from '../util.js';
+import { bad, conflict, notFound, str, int, rupiah, fmtDate, bizDate } from '../util.js';
 
 const seqOf = (id) => {
   const n = parseInt(String(id).replace(/^RFD-/, ''), 10);
@@ -24,7 +24,7 @@ export async function requestRefund(db, op, body) {
     const now = Date.now();
     (await db.run(`INSERT INTO refunds
       (seq,rec_id,date,ts,room,cust,paid,amount,method,pts,member_phone,member_name,reason,by,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`, seq, 'RCP-' + rec.seq, fmtDate(now), now, rec.room, rec.cust, rec.total, amount, rec.method,
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`, seq, 'RCP-' + rec.seq, bizDate(now), now, rec.room, rec.cust, rec.total, amount, rec.method,
       rec.pts || 0, rec.member_phone, rec.member_name, reason, op));
     await audit(db, op, rec.room + ' — refund requested for ' + rec.cust + ' (' + rupiah(amount) + (amount < rec.total ? ' partial' : ' full') + ') · ' + reason);
     return 'RFD-' + seq;

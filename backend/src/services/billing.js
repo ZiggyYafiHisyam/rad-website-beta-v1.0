@@ -6,8 +6,8 @@ import {
   audit, liveTxn, sessionLog, memberAward, roomOrThrow, addonFits, addonFree, addonRelease
 } from './core.js';
 import {
-  HttpError, bad, conflict, notFound, str, int, oneOf, arr, fmtClock, fmtDate, rupiah, priceFor, todayStr,
-  parseDateStr, zonedTs, billedHours
+  HttpError, bad, conflict, notFound, str, int, oneOf, arr, fmtClock, fmtDate, bizDate, rupiah, priceFor, todayStr,
+  parseDateStr, zonedTs, billedHours, closeTs, minutesLabel, RULES, DAY_START_HOUR
 } from '../util.js';
 
 const METHODS = ['Cash', 'QRIS'];
@@ -55,6 +55,13 @@ export async function startSession(db, op, body) {
       await liveTxn(db, { room: room.name, cust: customer, detail: 'personal · stopwatch started', amt: 0, method: 'Running', by: op });
     } else {
       const hours = int(body.hours, 'Hours', { min: 1, max: 12 });
+      /* the shop closes at RULES.closeMin (02:30 at the latest): no fixed session may run past it */
+      const close = closeTs(todayStr());
+      if (now + hours * 3600000 > close) {
+        const left = Math.floor((close - now) / 3600000);
+        throw conflict('The shop closes at ' + minutesLabel(RULES.closeMin).replace(':', '.') + ' — ' +
+          (left >= 1 ? 'at most ' + left + ' jam can be started now.' : 'there is less than an hour left; use a personal (stopwatch) session.'));
+      }
       (await db.run(`INSERT INTO sessions (box_id,mode,customer,total_sec,rate,started_at,operator)
         VALUES (?,?,?,?,?,?,?)`, room.id, 'fixed', customer, hours * 3600, room.rate, now, op));
       await sessionLog(db, room.id, 'Session started at the counter · ' + hours + ' jam');
@@ -72,8 +79,10 @@ export async function startFromBooking(db, op, bookingId) {
     const room = await roomOrThrow(db, b.box_id);
     await assertBillable(db, room);
     const now = Date.now();
-    (await db.run(`INSERT INTO sessions (box_id,mode,customer,total_sec,rate,started_at,method,member_phone,operator)
-      VALUES (?,?,?,?,?,?,?,?,?)`, room.id, 'fixed', b.cust, b.hours * 3600, room.rate, now, b.method, b.member_phone, op));
+    /* a confirmed QRIS booking carries its prepaid amount, so checkout only charges what is left */
+    const prepaid = b.paid_ts ? b.total : 0;
+    (await db.run(`INSERT INTO sessions (box_id,mode,customer,total_sec,rate,started_at,method,member_phone,operator,prepaid,prepaid_ref)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`, room.id, 'fixed', b.cust, b.hours * 3600, room.rate, now, b.method, b.member_phone, op, prepaid, prepaid ? b.prepaid_ref : null));
     await sessionLog(db, room.id, 'Session started from booking · ' + b.hours + ' jam · ' + b.method + ' booking' + (b.member_phone ? ' · member ' + b.cust : ''));
     if (b.paid_ts) await sessionLog(db, room.id, 'Paid in advance by QRIS · ' + rupiah(b.total) + ' · confirmed by ' + (b.paid_by || '—') + ' at ' + fmtClock(b.paid_ts));
 
@@ -152,10 +161,10 @@ async function insertReceipt(db, r) {
   const seq = await nextSeq(db, 'receipts', 1040);
   const now = Date.now();
   (await db.run(`INSERT INTO receipts
-    (seq,date,ts,kind,room,cust,hours,room_amt,charges,total,method,by,note,reason,member_name,member_phone,pts,pts_balance,pts_dropped)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, fmtDate(now), now, r.kind || null, r.room, r.cust, r.hours, r.roomAmt, JSON.stringify(r.charges), r.total,
+    (seq,date,ts,kind,room,cust,hours,room_amt,charges,total,method,by,note,reason,member_name,member_phone,pts,pts_balance,pts_dropped,prepaid,prepaid_ref)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, bizDate(now), now, r.kind || null, r.room, r.cust, r.hours, r.roomAmt, JSON.stringify(r.charges), r.total,
     r.method, r.by, r.note, r.reason || null, r.memberName || null, r.memberPhone || null,
-    r.pts || 0, r.ptsBalance ?? null, r.ptsDropped || 0));
+    r.pts || 0, r.ptsBalance ?? null, r.ptsDropped || 0, r.prepaid || 0, r.prepaidRef || null));
   return seq;
 }
 
@@ -165,7 +174,8 @@ async function receiptOut(db, seq) {
     id: 'RCP-' + r.seq, date: r.date, room: r.room, cust: r.cust, hours: r.hours, roomAmt: r.room_amt,
     charges: JSON.parse(r.charges), total: r.total, method: r.method, by: r.by,
     at: 'Today · ' + fmtClock(r.ts), note: r.note, reason: r.reason,
-    memberName: r.member_name, memberPhone: r.member_phone, pts: r.pts, ptsBalance: r.pts_balance, ptsDropped: r.pts_dropped
+    memberName: r.member_name, memberPhone: r.member_phone, pts: r.pts, ptsBalance: r.pts_balance, ptsDropped: r.pts_dropped,
+    kind: r.kind || undefined, prepaid: r.prepaid || 0, prepaidRef: r.prepaid_ref || ''
   };
 }
 
@@ -176,7 +186,6 @@ export async function checkout(db, op, boxId, body) {
   return db.tx(async (db) => {
     const s = await sessionOrThrow(db, boxId);
     const room = await roomOrThrow(db, boxId);
-    const method = oneOf(body.method, 'Payment method', METHODS);
     const now = Date.now();
     const elapsed = sessionElapsed(s, now);
     let hours, note, reason = null;
@@ -194,12 +203,19 @@ export async function checkout(db, op, boxId, body) {
     const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
     const charges = await chargesOf(db, boxId);
     const total = roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0);
+    /* prepaid QRIS (confirmed booking): only the rest is collected now; the
+       prepaid money was recorded on its own receipt when it was confirmed */
+    const prepaid = Math.min(s.prepaid || 0, total);
+    const due = total - prepaid;
+    const method = due > 0 ? oneOf(body.method, 'Payment method', METHODS) : (METHODS.indexOf(body.method) !== -1 ? body.method : 'QRIS');
+    if (prepaid) note += ' · prepaid ' + rupiah(prepaid) + ' QRIS (' + (s.prepaid_ref || 'booking') + ')';
 
     const phone = body.memberPhone || s.member_phone || null;
     const award = phone ? await memberAward(db, phone, roomAmt, room.name + ' · ' + hours + ' jam') : null;
 
     const seq = await insertReceipt(db, {
-      room: room.name, cust: s.customer, hours, roomAmt, charges, total, method, by: op, note, reason,
+      room: room.name, cust: s.customer, hours, roomAmt, charges, total: due, method, by: op, note, reason,
+      prepaid, prepaidRef: s.prepaid_ref,
       memberName: award && award.member.name, memberPhone: award && award.member.phone,
       pts: award ? award.earned : 0, ptsBalance: award ? award.balance : null,
       ptsDropped: award ? award.would - award.earned : 0
@@ -210,7 +226,7 @@ export async function checkout(db, op, boxId, body) {
     (await db.run('DELETE FROM session_charges WHERE box_id=?', boxId));
     (await db.run('DELETE FROM session_log WHERE box_id=?', boxId));
 
-    await liveTxn(db, { room: room.name, cust: s.customer, detail: hours + ' jam · paid at cashier' + (reason ? ' · ' + reason : ''), amt: total, method, by: op });
+    await liveTxn(db, { room: room.name, cust: s.customer, detail: hours + ' jam · paid at cashier' + (prepaid ? ' · ' + rupiah(prepaid) + ' prepaid' : '') + (reason ? ' · ' + reason : ''), amt: due, method, by: op });
     if (reason) await audit(db, op, room.name + ' — billing stopped early for ' + s.customer + ' (' + reason + ')');
     if (award) {
       const dropped = award.would - award.earned;
@@ -259,7 +275,8 @@ export async function editBooking(db, op, id, body) {
     /* a new start time moves the no-show deadline with it */
     const [hh, mm] = time.split(':').map(Number);
     const d = parseDateStr(b.date);
-    const slot = d ? zonedTs(d.y, d.m, d.d, hh, mm) : b.slot_ts;
+    /* 00:00–02:59 belongs to the same night as the booking's date (business day) */
+    const slot = d ? zonedTs(d.y, d.m, d.d, hh < DAY_START_HOUR ? hh + 24 : hh, mm) : b.slot_ts;
     (await db.run('UPDATE bookings SET cust=?, time=?, method=?, slot_ts=? WHERE id=?', name, time, method, slot, b.id));
     let msg = b.room + ' — updated (' + name + ', ' + time + ', ' + method + ')';
     if (method !== b.method) msg += ' — method changed: ' + (note || 'no note provided');
@@ -275,7 +292,16 @@ export async function confirmQris(db, op, id) {
     if (b.method !== 'QRIS') throw bad('Only QRIS bookings need a payment confirmation.');
     if (b.paid_ts) throw conflict('This QRIS payment was already confirmed by ' + (b.paid_by || 'an operator') + '.');
     const now = Date.now();
-    await db.run('UPDATE bookings SET paid_ts=?, paid_by=? WHERE id=?', now, op, b.id);
+    /* the money reached the merchant app now: record it now, so it counts in
+       this shift's QRIS closing and today's revenue */
+    const lines = JSON.parse(b.addons || '[]').map((l) => ({ kind: 'addon', name: l.name, qty: l.qty, price: l.price }));
+    const addonAmt = lines.reduce((t, l) => t + l.qty * l.price, 0);
+    const seq = await insertReceipt(db, {
+      kind: 'prepaid', room: b.room, cust: b.cust, hours: 0, roomAmt: b.total - addonAmt, charges: lines, total: b.total,
+      method: 'QRIS', by: op, note: 'QRIS prepaid · booking ' + b.code + ' · ' + b.date + ' ' + b.time
+    });
+    await db.run('UPDATE bookings SET paid_ts=?, paid_by=?, prepaid_ref=? WHERE id=?', now, op, 'RCP-' + seq, b.id);
+    await liveTxn(db, { room: b.room, cust: b.cust, detail: 'QRIS prepaid · booking ' + b.code, amt: b.total, method: 'QRIS', by: op });
     await audit(db, op, b.room + ' — QRIS payment confirmed for booking ' + b.code + ' (' + rupiah(b.total) + ')',
       { action: 'QRIS confirmed', type: 'edit', cust: b.cust, phone: b.phone || '—' });
   });

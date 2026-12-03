@@ -10,13 +10,20 @@ export function setCaptchaReset(fn) { resetCaptchaFn = fn; }
 function captchaReset() { if (resetCaptchaFn) resetCaptchaFn(); }
 export function setCaptchaToken(t) { S.custCaptcha = t || ''; notify(); }
 
-/* The fourteen hourly slots on the TV detail page. Which ones are taken comes
+/* The hourly slots on the TV detail page: openHour … lastStartHour from the
+   owner's settings (24 = 00.00 that same night). Which ones are taken comes
    from the server per play date (S.slotsByDate[date][room]) — other bookings,
    and for today also running sessions and hours already gone. */
-export const TV_SLOTS = [
-  '10.00', '11.00', '12.00', '13.00', '14.00', '15.00', '16.00',
-  '17.00', '18.00', '19.00', '20.00', '21.00', '22.00', '23.00'
-].map((label, idx) => ({ idx: idx, label: label }));
+export const slotHourLabel = (h) => ((h % 24) < 10 ? '0' : '') + (h % 24) + '.00';
+export function tvSlots() {
+  const r = S.bookingRules;
+  const out = [];
+  for (let i = 0; i < (r.slotCount || 15); i++) {
+    const h = (r.openHour || 10) + i;
+    out.push({ idx: i, hour: h, label: slotHourLabel(h), night: h >= 24 });
+  }
+  return out;
+}
 
 /* The play date the customer picked; falls back to today when it is no longer bookable */
 export function custActiveDate() {

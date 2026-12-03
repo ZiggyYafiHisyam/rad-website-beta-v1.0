@@ -54,6 +54,16 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
 
 ## How the counter works (prototype rules)
 
+- **Hours & the business day:** open 10.00, online bookings up to a last slot at 00.00, counter sessions must end by the
+  closing time (02.30 at the latest). "Today" (revenue, closings, statistics) runs **03:00 → 03:00**, so a sale at 01:00
+  counts for the night before. A 00.00 booking on a date means the first hour after that night's midnight.
+  The owner changes hours, the no-show minutes (default 5) and the **starting cash** under Owner → Settings → Shop hours & money.
+- **Closing (selisih):** expected cash = starting cash + cash taken since the previous closing − cash refunds; expected QRIS
+  = QRIS taken since the previous closing − QRIS refunds. Two shifts in one day never count the same money twice.
+  A gap is shown to the owner under Transactions, who marks it **resolved** with a note.
+- **Prepaid QRIS:** confirming a QRIS booking records the money right then (it counts in that shift's QRIS). At checkout
+  only what's left (extra time, snacks, add-ons) is collected; a fully prepaid bill needs no payment.
+
 - **Shifts:** an operator's shift starts when they sign in at `/admin` and ends with **End shift** (bottom of the operator menu).
   Customers see who is on duty on the home page; the owner sees it on Live and the desktop Overview.
   End shift (and so signing out) is only possible after the drawer is closed on the Closing page; payments taken after a

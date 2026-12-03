@@ -6,7 +6,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDb } from './db.js';
+import { createDb, loadShopRules } from './db.js';
 import { attachUser } from './auth.js';
 import api from './routes/api.js';
 import { HttpError } from './util.js';
@@ -58,7 +58,7 @@ export function createApp(db) {
   }
   /* the first request after a cold start creates / seeds the schema if needed */
   app.use('/api', async (req, res, next) => {
-    try { await db.ready(); next(); } catch (e) { next(e); }
+    try { await db.ready(); await loadShopRules(db); next(); } catch (e) { next(e); }
   });
   /* the QRIS and profile-picture uploads carry an image (max 2 MB, ~2.7 MB as base64); everything else is small */
   app.use(['/api/owner/qris', '/api/me/avatar'], express.json({ limit: '3mb' }));
@@ -94,7 +94,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   /* No-show release keeps running even when nobody has the site open */
   const sweep = setInterval(() => {
-    db.ready().then(() => releaseNoShows(db)).catch((e) => console.error('no-show sweep failed:', e.message));
+    db.ready().then(() => loadShopRules(db)).then(() => releaseNoShows(db)).catch((e) => console.error('no-show sweep failed:', e.message));
   }, 60000);
 
   const server = createApp(db).listen(port, () => {

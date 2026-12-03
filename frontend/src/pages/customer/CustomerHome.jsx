@@ -1,4 +1,4 @@
-import { useStore, custFilter, openRoom, rupiah, custRateFor, SHOP_WA_URL, SHOP_ADDRESS, SHOP_NEWS } from '../../store';
+import { useStore, custFilter, openRoom, rupiah, custRateFor, SHOP_WA_URL, SHOP_ADDRESS, SHOP_NEWS, shopTime } from '../../store';
 import { Page, Phone, CustomerTabs } from '../../components/Phone';
 import { OnShiftCustomer } from '../../components/OnShift';
 import { IMG } from '../../assets/images';
@@ -68,13 +68,14 @@ export default function CustomerHome() {
   const bigRooms = rooms.filter((r) => r.type === 'room');
   /* opening hours come from the server's booking rules */
   const open = S.bookingRules.openHour;
-  const close = open + S.bookingRules.slotCount;
-  /* the shop's clock, not the visitor's phone */
-  let hourNow = new Date().getHours();
-  try { hourNow = +new Intl.DateTimeFormat('en-GB', { timeZone: S.bookingRules.tz || 'Asia/Jakarta', hour: 'numeric', hourCycle: 'h23' }).format(new Date()); } catch (e) { /* old browser: local time */ }
-  const isOpen = hourNow >= open && hourNow < close;
+  const closeMin = S.bookingRules.closeMin || 1590;          // 02:30 = 26 × 60 + 30
+  /* the shop's clock (not the visitor's phone), on the business clock:
+     00:00–02:59 counts as 24:00–26:59 of the same night */
+  const t = shopTime();
+  const nowMin = ((t.h < (S.bookingRules.dayStartHour || 3)) ? t.h + 24 : t.h) * 60 + t.m;
+  const isOpen = nowMin >= open * 60 && nowMin < closeMin;
   const pad = (h) => (h % 24 < 10 ? '0' : '') + (h % 24) + '.00';
-  const hoursText = 'Setiap hari ' + pad(open) + ' – ' + (close === 24 ? '24.00' : pad(close)) + (SHOP_ADDRESS ? ' · ' + SHOP_ADDRESS : '');
+  const hoursText = 'Setiap hari ' + pad(open) + ' – ' + (S.bookingRules.closeLabel || '02.30') + (SHOP_ADDRESS ? ' · ' + SHOP_ADDRESS : '');
   return (
     <Page id="customer-home">
       <Phone>

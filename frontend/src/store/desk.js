@@ -15,7 +15,7 @@ export const OWNER_SECTION_HEAD = {
   history: ['Transaction history', 'Receipts, settled refunds and shift closings by date'],
   people:  ['Operators & Members', 'Staff accounts, membership requests and the points program'],
   stock:   ['Stock & Rewards', 'Snacks, rental rates, add-ons and the redeem catalog'],
-  settings: ['Settings', 'The shop\u2019s QRIS image, backups and resetting test data'],
+  settings: ['Settings', 'Shop hours & money, the QRIS image, backups and resetting test data'],
   profile: ['My profile', 'Your name, picture and password']
 };
 

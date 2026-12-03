@@ -18,7 +18,7 @@ import {
   ownerCloseRewardEditor, ownerEditorAddReward, ownerEditorRemoveReward, ownerSaveRewards,
   chargeClose, chargeStep, chargeConfirm, chargeFits, addonFree,
   payCancel, paySelect, payConfirm, payTotal, payMemberSearchSet, payMemberHits, payMemberAttach, payMemberClear,
-  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift
+  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift, payDue
 } from '../store';
 import DocBody, { RefundDoc } from './DocBody';
 
@@ -820,6 +820,8 @@ function PaymentModal() {
   const snacks = p.charges.filter((c) => c.kind === 'snack');
   const addons = p.charges.filter((c) => c.kind === 'addon');
   const total = payTotal();
+  const prepaid = Math.min(p.prepaid || 0, total);
+  const due = payDue();
   return (
     <div id="payment-modal" style={overlay('0.7', "80", "20px")}>
       <div style={{ display: "flex", gap: "14px", alignItems: "stretch", maxHeight: "88vh" }}>
@@ -844,21 +846,31 @@ function PaymentModal() {
                   {addons.map((c, i) => <div key={i} className="doc-line"><span style={{ color: "var(--text-dim)" }}>{c.name} ×{c.qty}</span><span>{rupiah(c.qty * c.price)}</span></div>)}
                 </>
               ) : null}
-              <div className="doc-line total"><span>Total payment</span><span style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "17px" }}>{rupiah(total)}</span></div>
+              {prepaid ? (
+                <>
+                  <div className="doc-line"><span style={{ color: "var(--text-dim)" }}>Bill</span><span>{rupiah(total)}</span></div>
+                  <div className="doc-line" id="pay-prepaid"><span style={{ color: "var(--green)" }}>{'Prepaid via QRIS' + (p.prepaidRef ? ' · ' + p.prepaidRef : '')}</span><span style={{ color: "var(--green)" }}>{'−' + rupiah(prepaid)}</span></div>
+                </>
+              ) : null}
+              <div className="doc-line total"><span>{prepaid ? 'To collect now' : 'Total payment'}</span><span id="pay-due" style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "17px" }}>{rupiah(due)}</span></div>
             </div>
           </div>
           <div className="section-label" style={{ margin: "16px 0 8px" }}>Member & points</div>
           <div id="pay-member-box"><PayMemberBox /></div>
-          <div className="section-label" style={{ margin: "16px 0 8px" }}>How is the customer paying?</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-            <div className={'btn ghost payment-method-btn' + (p.method === 'Cash' ? ' selected' : '')} id="pay-btn-cash" onClick={() => paySelect('Cash')}>Cash</div>
-            <div className={'btn ghost payment-method-btn' + (p.method === 'QRIS' ? ' selected' : '')} id="pay-btn-qris" onClick={() => paySelect('QRIS')}>QRIS</div>
-          </div>
-          <div className="btn primary" style={{ marginTop: "14px" }} onClick={payConfirm}>Mark as paid & send receipt</div>
+          {due > 0 ? (
+            <>
+              <div className="section-label" style={{ margin: "16px 0 8px" }}>How is the customer paying{prepaid ? ' the rest' : ''}?</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <div className={'btn ghost payment-method-btn' + (p.method === 'Cash' ? ' selected' : '')} id="pay-btn-cash" onClick={() => paySelect('Cash')}>Cash</div>
+                <div className={'btn ghost payment-method-btn' + (p.method === 'QRIS' ? ' selected' : '')} id="pay-btn-qris" onClick={() => paySelect('QRIS')}>QRIS</div>
+              </div>
+            </>
+          ) : <div id="pay-nothing-due" style={{ fontSize: "11.5px", color: "var(--green)", marginTop: "14px" }}>Fully prepaid by QRIS — nothing to collect.</div>}
+          <div className="btn primary" style={{ marginTop: "14px" }} onClick={payConfirm}>{due > 0 ? 'Mark as paid & send receipt' : 'Close the bill & send receipt'}</div>
         </div>
-        {p.method === 'QRIS' ? (
+        {p.method === 'QRIS' && due > 0 ? (
           <div id="pay-qris-panel" style={{ display: "block", width: "280px", background: "var(--bg-panel)", border: "1px solid var(--blue)", borderRadius: "14px", padding: "20px", textAlign: "center", overflowY: "auto" }}>
-            <QrisPanel total={total} reference={p.qrisRef} />
+            <QrisPanel total={due} reference={p.qrisRef} />
           </div>
         ) : null}
       </div>

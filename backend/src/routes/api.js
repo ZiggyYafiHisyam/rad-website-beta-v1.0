@@ -145,6 +145,8 @@ export default function api(db) {
   own.put('/snacks', wrap((req, t) => owner.saveSnacks(t, req.body.rows)));
   own.put('/addons', wrap((req, t) => owner.saveAddons(t, req.body.rows)));
   own.post('/reset-transactions', wrap((req, t) => resetTransactions(t, req.user.id, req.body)));
+  own.post('/shifts/:id/resolve', wrap((req, t) => closing.resolveGap(t, req.params.id, req.body)));
+  own.put('/shop-rules', wrap((req, t) => owner.saveShopRules(t, req.body)));
   own.put('/qris', wrap((req, t) => saveQris(t, req.body)));
   own.delete('/qris', wrap((req, t) => removeQris(t)));
   own.put('/rates', wrap((req, t) => owner.saveRates(t, req.body.rows)));

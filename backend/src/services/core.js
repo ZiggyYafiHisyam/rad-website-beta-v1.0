@@ -2,7 +2,7 @@
    feed, notices to operators and the member points engine. Everything takes
    the db handle so callers can run inside their own transaction. */
 import { getSetting, setSettingValue } from '../db.js';
-import { MEMBER_POINT_CAP, digits, fmtDate, fmtClock, notFound } from '../util.js';
+import { MEMBER_POINT_CAP, digits, fmtDate, bizDate, fmtClock, notFound } from '../util.js';
 
 /* ---------- audit trail (the frontend's adminOverride) ---------- */
 export async function audit(db, operator, label, extra = {}) {
@@ -15,7 +15,7 @@ export async function audit(db, operator, label, extra = {}) {
   await db.run(`INSERT INTO audit_log
     (ref,date,ts,room,admin,action,type,reason,booked,started,run_edit,snacks,cust,phone)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  'LIVE-' + seq, fmtDate(now), now, parts[0] || 'Counter', operator,
+  'LIVE-' + seq, bizDate(now), now, parts[0] || 'Counter', operator,
   extra.action || (override ? 'Override' : 'Time edit'), override ? 'override' : 'edit',
   parts.slice(1).join(' — ') || label, stamp, stamp, extra.runEdit || '',
   extra.snacks || '—', extra.cust || '—', extra.phone || '—');
@@ -25,7 +25,7 @@ export async function audit(db, operator, label, extra = {}) {
 export async function liveTxn(db, o) {
   const now = Date.now();
   await db.run('INSERT INTO live_txns (date,ts,room,cust,detail,amt,method,by) VALUES (?,?,?,?,?,?,?,?)',
-    fmtDate(now), now, o.room, o.cust, o.detail, o.amt, o.method, o.by);
+    bizDate(now), now, o.room, o.cust, o.detail, o.amt, o.method, o.by);
 }
 
 /* ---------- owner -> operator notices ---------- */

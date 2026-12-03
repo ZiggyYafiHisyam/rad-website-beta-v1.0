@@ -249,6 +249,13 @@ export function payTotal() {
   return t;
 }
 
+/* What is still to collect: the bill minus a confirmed QRIS prepayment
+   (the server applies the same rule at checkout) */
+export function payDue() {
+  const p = S.ui.pay;
+  return p ? Math.max(0, payTotal() - (p.prepaid || 0)) : 0;
+}
+
 export function openPayment(boxId, hours, note, reason) {
   const st = S.billingState[boxId];
   if (!st) return;
@@ -262,6 +269,8 @@ export function openPayment(boxId, hours, note, reason) {
     note: note, reason: reason,
     memberPhone: st.memberPhone || null,
     method: st.method || null,
+    prepaid: st.prepaid || 0,           // confirmed QRIS booking: already paid
+    prepaidRef: st.prepaidRef || '',
     started: billingFormatClock(st.startedAt),
     memberSearch: '',
     qrisRef: box_name(boxId).replace(/\s/g, '').toUpperCase() + '-' + billingFormatClock(new Date()).replace(':', '')
@@ -315,7 +324,7 @@ export function payCancel() {
 export async function payConfirm() {
   const payCtx = S.ui.pay;
   if (!payCtx) return;
-  if (!payCtx.method) { alert('Pick cash or QRIS — how did the customer pay?'); return; }
+  if (!payCtx.method && payDue() > 0) { alert('Pick cash or QRIS — how did the customer pay?'); return; }
   await once('pay-' + payCtx.boxId, async () => {
     /* The server recomputes hours and amounts from its own timer */
     const rec = await run(() => api('POST', '/operator/sessions/' + payCtx.boxId + '/checkout',

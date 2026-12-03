@@ -24,7 +24,9 @@ export default function AdminClosing() {
           <div className="desktop-body" style={{ maxWidth: "640px" }}>
             {/* today's date in the shop's time zone, from the server (refreshes with every update) */}
             <div className="h-title" id="close-date" style={{ marginBottom: "4px" }}>{'Shift closing — ' + (S.today || '')}</div>
-            <div style={{ fontSize: "11px", color: "var(--text-faint)", marginBottom: "18px" }}>You only fill in what you counted. Everything else is calculated by the system.</div>
+            <div style={{ fontSize: "11px", color: "var(--text-faint)", marginBottom: "18px" }}>
+              You only fill in what you counted. Everything else is calculated by the system{f.sinceLabel ? ', for the money taken since the last closing (' + f.sinceLabel + ')' : ''}.
+            </div>
             <div className="card" style={{ marginBottom: "18px" }}>
               <div className="row" style={{ marginBottom: "12px" }}>
                 <div className="section-label" style={{ margin: "0" }}>Cash & QRIS</div>
@@ -38,6 +40,9 @@ export default function AdminClosing() {
                 <div>
                   <label>Cash expected · system</label>
                   <div className="close-ro" id="close-cash-expected">{rupiah(f.cash)}</div>
+                  <div id="close-cash-breakdown" style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "4px" }}>
+                    {'Starting cash ' + rupiah(f.float) + ' + cash taken ' + rupiah(f.cashIn) + (f.refundCash ? ' − refunds ' + rupiah(f.refundCash) : '')}
+                  </div>
                 </div>
                 <div>
                   <label>QRIS on GoPay merchant · you read</label>
@@ -49,7 +54,7 @@ export default function AdminClosing() {
                 </div>
               </div>
               <div id="close-refund-wrap" style={{ display: f.refunds ? "block" : "none", marginTop: "14px", borderTop: "1px solid var(--border)", paddingTop: "14px" }}>
-                <label>Refunds paid out today · owner-approved</label>
+                <label>Refunds paid out since the last closing · owner-approved</label>
                 <div className="close-ro" id="close-refunds" style={{ color: "var(--red)" }}>{'-' + rupiah(f.refunds)}</div>
                 <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "6px" }}>Already taken out of the expected figures above, so what you count should still match.</div>
               </div>
@@ -59,7 +64,7 @@ export default function AdminClosing() {
                   <div className="close-ro" id="close-disc" style={{ color: disc === 0 ? "var(--green)" : "var(--red)" }}>{signedRupiah(disc)}</div>
                 </div>
                 <div>
-                  <label>Total revenue today · system</label>
+                  <label>Taken this shift · system</label>
                   <div className="close-ro" id="close-total">{rupiah(f.total)}</div>
                 </div>
               </div>

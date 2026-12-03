@@ -1,7 +1,7 @@
 /* Real aggregates over the stored receipts, refunds and shift closings —
    the owner's Statistics screens, the monthly report and the accounting
    export all read from here. Nothing on those screens is estimated. */
-import { fmtDate, parts, zonedTs } from '../util.js';
+import { fmtDate, parts, zonedTs, bizParts, todayStr, DAY_START_HOUR } from '../util.js';
 
 const clampDays = (d) => Math.min(366, Math.max(1, parseInt(d, 10) || 30));
 
@@ -58,7 +58,7 @@ const daysIn = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 export async function stats(db, monthsBack) {
   const n = Math.min(12, Math.max(1, parseInt(monthsBack, 10) || 6));
-  const now = parts(Date.now());
+  const now = bizParts(Date.now());          // business day: rolls over at 03:00
   const months = [];
   let y = now.y, m = now.m;
   for (let i = 0; i < n; i++) {
@@ -67,11 +67,13 @@ export async function stats(db, monthsBack) {
     if (!m) { m = 12; y -= 1; }
   }
   const oldest = months[months.length - 1];
-  const since = zonedTs(oldest.y, oldest.m, 1, 0, 0);
+  const since = zonedTs(oldest.y, oldest.m, 1, DAY_START_HOUR, 0);
 
   const days = {}, hours = {}, rooms = {}, ops = {}, snacks = {};
+  /* sales after midnight (up to 03:00) belong to the business day before;
+     `h` stays the real clock hour for the by-hour charts */
   const dayOf = (ts) => {
-    const q = parts(ts);
+    const q = { ...bizParts(ts), h: parts(ts).h };
     const key = q.y + '-' + pad(q.m) + '-' + pad(q.d);
     if (!days[key]) {
       days[key] = {
@@ -87,11 +89,11 @@ export async function stats(db, monthsBack) {
   (await db.all('SELECT * FROM receipts WHERE ts>=? ORDER BY ts', since)).forEach((r) => {
     const { D, q } = dayOf(r.ts);
     const charges = JSON.parse(r.charges || '[]');
-    const snackAmt = charges.filter((c) => c.kind === 'snack').reduce((t, c) => t + c.qty * c.price, 0);
+    const snackAmt = Math.min(r.total, charges.filter((c) => c.kind === 'snack').reduce((t, c) => t + c.qty * c.price, 0));
     D.total += r.total; D.tx += 1;
     if (r.method === 'Cash') D.cash += r.total; else D.qris += r.total;
     D.fnb += snackAmt; D.rent += r.total - snackAmt;
-    if (r.kind !== 'counter') D.bookings += 1;
+    if (r.kind !== 'counter' && r.kind !== 'prepaid') D.bookings += 1;   // a prepaid booking is counted at its checkout
     if (D.ops.indexOf(r.by) === -1) D.ops.push(r.by);
     bump(hours, D.key + '|' + q.h, () => ({ key: D.key, h: q.h, total: 0, tx: 0 }), (o) => { o.total += r.total; o.tx += 1; });
     if (r.kind !== 'counter') {
@@ -120,7 +122,7 @@ export async function stats(db, monthsBack) {
 
   const byKey = (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   return {
-    generatedFor: fmtDate(Date.now()),
+    generatedFor: todayStr(),
     today: now.y + '-' + pad(now.m) + '-' + pad(now.d),
     months,
     days: Object.values(days).sort(byKey),

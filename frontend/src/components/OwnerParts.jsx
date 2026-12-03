@@ -9,7 +9,7 @@ import {
   refundPending, refundDecideOpen, refundById, refundForReceipt, docOpen,
   ownerOpenAudit, rptPickDate, ownerPinFeedback, histPickDate,
   ownerOpenMemberEditor, ownerApproveRequest, ownerOpenReject, membersFiltered, memberHeadroom,
-  ownerOpenSnackEditor, lowSnacks
+  ownerOpenSnackEditor, lowSnacks, ownerResolveGap
 } from '../store';
 
 /* ---------- Live floor (ownerLiveTick) ---------- */
@@ -521,12 +521,19 @@ export function ShiftList() {
   if (!shifts.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "6px 0" }}>No shift closed on this date.</div>;
   return shifts.map((s) => {
     const clean = s.disc === 0 && !s.snackGaps.length;
+    const open = s.disc !== 0 && !s.resolved;
+    const pill = s.disc === 0 ? (s.snackGaps.length ? ['booked', 'Snack gap'] : ['available', 'Clean'])
+      : (s.resolved ? ['available', 'Gap resolved'] : ['inuse', 'Gap ' + (s.disc < 0 ? '−' : '+') + rupiah(Math.abs(s.disc))]);
     return (
-      <div key={s.id} className="card" style={{ padding: "11px 12px", marginBottom: "6px", cursor: "pointer" }} onClick={() => docOpen('Shift summary · ' + s.by, { kind:'shift', s:s }, s.at)}>
+      <div key={s.id} className="card shift-row" style={{ padding: "11px 12px", marginBottom: "6px", cursor: "pointer" }} onClick={() => docOpen('Shift summary · ' + s.by, { kind:'shift', s:s }, s.at)}>
         <div className="row" style={{ alignItems: "flex-start" }}>
           <span><span style={{ fontSize: "12.5px" }}>{s.by}’s shift</span>
-            <span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)", marginTop: "3px" }}>{s.at} · {rupiah(s.total)} revenue</span></span>
-          <span className={'pill ' + (clean ? 'available' : 'inuse')} style={{ fontSize: "9.5px" }}>{clean ? 'Clean' : 'Gap found'}</span>
+            <span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)", marginTop: "3px" }}>{s.at} · {rupiah(s.total)} taken</span>
+            {s.resolved && s.disc !== 0 ? <span style={{ display: "block", fontSize: "10px", color: "var(--green)", marginTop: "3px" }}>{'✓ ' + s.resolvedNote}</span> : null}</span>
+          <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "5px" }}>
+            <span className={'pill ' + pill[0]} style={{ fontSize: "9.5px" }}>{clean ? 'Clean' : pill[1]}</span>
+            {open ? <span className="btn sm ghost resolve-gap" style={{ fontSize: "10px", padding: "3px 9px" }} onClick={(e) => { e.stopPropagation(); ownerResolveGap(s); }}>Resolve</span> : null}
+          </span>
         </div>
       </div>
     );

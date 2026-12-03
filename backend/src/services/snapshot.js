@@ -5,14 +5,15 @@
      operator – + billing, stock, members, today's receipts, refunds, notices
      owner    – + full history, audit log, live feed, feedback, shifts */
 import {
-  atLabel, fmtClock, fmtDate, fmtDay, lastDates, parts, todayStr, bookingDates, shortIdLabel,
-  OPEN_HOUR, SLOT_COUNT, BOOKING_DAYS_AHEAD, NO_SHOW_GRACE_MIN, TZ
+  atLabel, fmtClock, fmtDate, fmtDay, lastDates, todayStr, bookingDates, shortIdLabel,
+  bizHour, bizMinutes, hourLabel, minutesLabel, slotCount, RULES, DAY_START_HOUR, BOOKING_DAYS_AHEAD, TZ
 } from '../util.js';
 import { addonFree } from './core.js';
 import { releaseNoShows } from './noshow.js';
 import { qrisUrl } from './files.js';
 import { profileOut, avatarUrl } from './profile.js';
 import { onShift, myShift } from './shift.js';
+import { closeFigures } from './closing.js';
 
 const HISTORY_DAYS = 45;
 
@@ -22,7 +23,8 @@ export function sessionView(s, logRows, now = Date.now()) {
   const base = {
     running: true, mode: s.mode, customer: s.customer, rate: s.rate,
     startedAt: new Date(s.started_at).toISOString(), method: s.method || undefined,
-    memberPhone: s.member_phone || undefined, log
+    memberPhone: s.member_phone || undefined, log,
+    prepaid: s.prepaid || 0, prepaidRef: s.prepaid_ref || ''
   };
   if (s.mode === 'personal') {
     const elapsed = s.elapsed_base + (s.paused || !s.resumed_at ? 0 : (now - s.resumed_at) / 1000);
@@ -57,7 +59,8 @@ const receipt = (r) => ({
   charges: JSON.parse(r.charges), total: r.total, method: r.method, by: r.by,
   at: atLabel(r.ts), note: r.note, reason: r.reason,
   memberName: r.member_name, memberPhone: r.member_phone, pts: r.pts,
-  ptsBalance: r.pts_balance, ptsDropped: r.pts_dropped
+  ptsBalance: r.pts_balance, ptsDropped: r.pts_dropped,
+  prepaid: r.prepaid || 0, prepaidRef: r.prepaid_ref || ''
 });
 
 const refund = (r) => ({
@@ -73,7 +76,10 @@ const shift = (s) => ({
   cashExpected: s.cash_expected, cashActual: s.cash_actual,
   qrisExpected: s.qris_expected, qrisActual: s.qris_actual,
   disc: s.disc, total: s.total, refunds: s.refunds,
-  snackGaps: JSON.parse(s.snack_gaps), snackGapValue: s.snack_gap_value
+  snackGaps: JSON.parse(s.snack_gaps), snackGapValue: s.snack_gap_value,
+  float: s.float || 0, since: s.since_ts ? atLabel(s.since_ts) : '',
+  resolved: !!s.resolved_ts, resolvedBy: s.resolved_by || '', resolvedNote: s.resolved_note || '',
+  resolvedAt: s.resolved_ts ? atLabel(s.resolved_ts) : ''
 });
 
 const auditRow = (a) => ({
@@ -87,40 +93,44 @@ const booking = (b) => ({
   date: b.date, dateLabel: shortIdLabel(b.date),
   time: b.time, hours: b.hours, method: b.method, ...(b.member_phone ? { memberPhone: b.member_phone } : {}),
   addons: JSON.parse(b.addons), note: b.note || '', total: b.total, phone: b.phone || '',
-  releaseAt: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + NO_SHOW_GRACE_MIN * 60000) : '',
+  releaseAt: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + RULES.graceMin * 60000) : '',
+  prepaidRef: b.prepaid_ref || '',
   paid: !!b.paid_ts, paidBy: b.paid_by || '', paidAt: b.paid_ts ? atLabel(b.paid_ts) : '',
   status: b.status, bookedAt: atLabel(b.ts)
 });
 
-/* ---------- which one-hour slots (10.00 … 23.00) are taken on a date ----------
+/* A booking's start hour on the business clock (00.00 that night = 24) */
+export const bookingHour = (b) => (b.slot_ts ? bizHour(b.slot_ts) : +String(b.time).split(':')[0]);
+
+/* ---------- which one-hour slots (openHour … lastStartHour) are taken on a date ----------
    Today also blocks hours already gone and units with a running session.
    `pre` lets a caller that already loaded rooms / bookings / sessions skip the queries. */
 export async function takenSlots(db, date = todayStr(), pre = null) {
   const rooms = pre ? pre.rooms : await db.all('SELECT id FROM rooms');
   const bookings = pre ? pre.bookings.filter((b) => b.date === date)
-    : await db.all("SELECT box_id,time,hours,date FROM bookings WHERE date=? AND status='pending'", date);
+    : await db.all("SELECT box_id,time,hours,date,slot_ts FROM bookings WHERE date=? AND status='pending'", date);
   const isToday = date === todayStr();
   const sessions = !isToday ? [] : (pre ? pre.sessions : await db.all('SELECT * FROM sessions'));
 
   const out = {};
   rooms.forEach((r) => { out[r.id] = new Set(); });
-  const lastHour = OPEN_HOUR + SLOT_COUNT - 1;
+  const open = RULES.openHour, lastHour = RULES.lastStartHour;
   const mark = (id, fromHour, toHourExclusive) => {
-    for (let h = fromHour; h < toHourExclusive; h++) if (h >= OPEN_HOUR && h <= lastHour && out[id]) out[id].add(h - OPEN_HOUR);
+    for (let h = fromHour; h < toHourExclusive; h++) if (h >= open && h <= lastHour && out[id]) out[id].add(h - open);
   };
   if (isToday) {
     /* hours already gone — and the current hour once its no-show grace is over,
        since a booking for it would be released the moment it was made */
-    const q = parts(Date.now());
-    const lastOpen = q.min >= NO_SHOW_GRACE_MIN ? q.h + 1 : q.h;
-    rooms.forEach((r) => mark(r.id, OPEN_HOUR, lastOpen));
+    const nowMin = bizMinutes(Date.now());
+    const h = Math.floor(nowMin / 60), min = nowMin % 60;
+    rooms.forEach((r) => mark(r.id, open, min >= RULES.graceMin ? h + 1 : h));
   }
-  bookings.forEach((b) => { const h = +b.time.split(':')[0]; mark(b.box_id, h, h + b.hours); });
+  bookings.forEach((b) => { const h = bookingHour(b); mark(b.box_id, h, h + b.hours); });
   sessions.forEach((s) => {
-    const startH = parts(s.started_at).h;
+    const startH = bizHour(s.started_at);
     const endTs = s.mode === 'fixed' ? s.started_at + s.total_sec * 1000 : Date.now();
-    const q = parts(endTs);
-    const endH = q.h + (q.min > 0 ? 1 : 0);
+    const endMin = bizMinutes(endTs);
+    const endH = Math.floor(endMin / 60) + (endMin % 60 > 0 ? 1 : 0);
     mark(s.box_id, startH, Math.max(endH, startH + 1));
   });
   const res = {};
@@ -132,18 +142,17 @@ export async function takenSlots(db, date = todayStr(), pre = null) {
    maintenance · inuse (session running) · booked (a booking holds this hour)
    · available; `next` is the next booked start time today, if any. */
 function roomStatus(rooms, sessions, pending) {
-  const now = Date.now();
-  const hourNow = +fmtClock(now).slice(0, 2);
+  const hourNow = bizHour(Date.now());
   const running = new Set(sessions.map((r) => r.box_id));
   const today = pending.filter((b) => b.date === todayStr()).sort((a, b) => a.slot_ts - b.slot_ts);
   const out = {};
   rooms.forEach((r) => {
     const mine = today.filter((b) => b.box_id === r.id);
-    const holding = mine.some((b) => { const h = +b.time.split(':')[0]; return hourNow >= h && hourNow < h + b.hours; });
-    const later = mine.find((b) => +b.time.split(':')[0] > hourNow);
+    const holding = mine.some((b) => { const h = bookingHour(b); return hourNow >= h && hourNow < h + b.hours; });
+    const later = mine.find((b) => bookingHour(b) > hourNow);
     out[r.id] = {
       status: r.maintenance ? 'maintenance' : (running.has(r.id) ? 'inuse' : (holding ? 'booked' : 'available')),
-      next: later ? later.time.split(':')[0] + '.00' : ''
+      next: later ? hourLabel(bookingHour(later)) : ''
     };
   });
   return out;
@@ -183,7 +192,11 @@ export async function publicState(db, pre = null) {
     slotsTaken: slotsByDate[dates[0]],
     slotsByDate,
     bookingDates: dates.map((d, i) => ({ date: d, label: i === 0 ? 'Hari ini' : (i === 1 ? 'Besok' : shortIdLabel(d)) })),
-    bookingRules: { daysAhead: BOOKING_DAYS_AHEAD, graceMin: NO_SHOW_GRACE_MIN, openHour: OPEN_HOUR, slotCount: SLOT_COUNT, tz: TZ },
+    bookingRules: {
+      daysAhead: BOOKING_DAYS_AHEAD, graceMin: RULES.graceMin, openHour: RULES.openHour, slotCount: slotCount(),
+      lastStartHour: RULES.lastStartHour, closeMin: RULES.closeMin, closeLabel: minutesLabel(RULES.closeMin).replace(':', '.'),
+      dayStartHour: DAY_START_HOUR, tz: TZ
+    },
     operatorNames: operators.map((u) => u.name),
     qrisImage,
     onShift: shiftNow
@@ -214,11 +227,11 @@ async function staffState(db, user) {
     db.all('SELECT * FROM notices ORDER BY id DESC LIMIT 50'),
     db.all(`SELECT * FROM receipts WHERE ${dateFilter} ORDER BY seq DESC`, dateArg),
     db.all(`SELECT * FROM refunds WHERE ${dateFilter} OR status='pending' ORDER BY seq DESC`, dateArg),
-    db.all("SELECT key,value FROM settings WHERE key IN ('close_seed_cash','close_seed_qris')"),
+    closeFigures(db),
     db.get('SELECT id,role,name,avatar_v FROM users WHERE id=?', user.id),
     user.role === 'operator' ? myShift(db, user) : null
   ]);
-  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, seeds, meRow, shiftMine] = q;
+  const [pub, logs, chargeRows, memberRows, ledgerRows, ops, snacks, todayB, upcoming, reqs, notices, receipts, refundRows, closeExp, meRow, shiftMine] = q;
 
   const logBy = groupBy(logs, 'box_id'), chargeBy = groupBy(chargeRows, 'box_id'), ledgerBy = groupBy(ledgerRows, 'member_id');
   const billing = {}, charges = {};
@@ -226,8 +239,6 @@ async function staffState(db, user) {
     billing[s.box_id] = sessionView(s, logBy[s.box_id], now);
     charges[s.box_id] = (chargeBy[s.box_id] || []).map((c) => ({ kind: c.kind, name: c.name, qty: c.qty, price: c.price }));
   });
-  const seed = {};
-  seeds.forEach((r) => { seed[r.key] = r.value; });
 
   const state = {
     ...pub,
@@ -250,7 +261,8 @@ async function staffState(db, user) {
     ownerNotices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, to: n.to_who, at: atLabel(n.ts), unread: !!n.unread })),
     ownerReceipts: receipts.map(receipt),
     refunds: refundRows.map(refund),
-    closeSeed: { cash: +(seed.close_seed_cash || 0), qris: +(seed.close_seed_qris || 0) }
+    /* what the drawer / QRIS app should hold at the next closing (operator) */
+    closeExpect: closeExp
   };
 
   if (owner) {
@@ -269,6 +281,7 @@ async function staffState(db, user) {
     state.liveTxns = txns.map((t) => ({ t: fmtClock(t.ts), room: t.room, cust: t.cust, detail: t.detail, amt: t.amt, method: t.method, by: t.by }));
     state.liveCollectedToday = recSum.s - refSum.s;
     state.bookingHistory = pastBookings.map(booking);
+    state.drawerFloat = RULES.drawerFloat;   // starting cash (owner setting; not public)
     state.ownerFeedbacks = feedbacks.map((f) => ({ id: f.id, date: fmtDay(f.ts), text: f.text, pinned: !!f.pinned }));
   }
   return state;

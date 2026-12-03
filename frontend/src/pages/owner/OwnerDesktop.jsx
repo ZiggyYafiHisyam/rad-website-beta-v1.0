@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   useStore, showPage, statSetGrain, ownerFeedbackMarkRead, ownerOpenAddonEditor, ownerOpenOperatorEditor,
   ownerOpenRateEditor, ownerOpenRewardEditor, ownerOpenSnackEditor, ownerDeskSection, setOwnerOnDesktop, signOut, shopTime, setMemberSearch,
-  OWNER_SECTION_HEAD, HIST_DATES, rupiah, statShort, closeFigures, statFigures, statMonthFigures, useOwnerStats,
+  OWNER_SECTION_HEAD, HIST_DATES, rupiah, statShort, closeFigures, todayRevenue, statFigures, statMonthFigures, useOwnerStats,
   statAttentionRows, refundPending, lowSnacks
 } from '../../store';
 import { Page, TodoTrigger } from '../../components/Phone';
@@ -15,7 +15,7 @@ import {
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
 import { AddonRows } from '../../components/AdminParts';
-import { QrisSettings, ResetTransactions, BackupDownload } from '../../components/OwnerSettings';
+import { QrisSettings, ResetTransactions, BackupDownload, ShopRules } from '../../components/OwnerSettings';
 import { ProfileEditor, Avatar } from '../../components/Profile';
 import { OnShiftOwner } from '../../components/OnShift';
 import { BookingHistory } from '../../components/BookingHistory';
@@ -23,7 +23,7 @@ import { BookingHistory } from '../../components/BookingHistory';
 /* "Today's money" card on the overview */
 function TodayMoney({ t }) {
   const lines = [
-    ['Cash in drawer', rupiah(t.cash), 'var(--text)'],
+    ['Cash in drawer' + (t.float ? ' (incl. ' + rupiah(t.float) + ' starting cash)' : ''), rupiah(t.cash), 'var(--text)'],
     ['QRIS on GoPay', rupiah(t.qris), 'var(--text)']
   ];
   if (t.refunds) lines.push(['Refunds paid out', '-' + rupiah(t.refunds), 'var(--red)']);
@@ -44,9 +44,9 @@ function TodayMoney({ t }) {
       })}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", paddingTop: "13px", marginTop: "13px", borderTop: "1px solid var(--border)" }}>
         <span style={{ fontSize: "12px", color: "var(--text-dim)" }}>Expected at closing</span>
-        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "19px" }}>{rupiah(t.total)}</span>
+        <span style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "19px" }}>{rupiah(t.cash + t.qris)}</span>
       </div>
-      <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "6px" }}>The operator counts the drawer against this figure. Any gap lands on their shift summary.</div>
+      <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "6px" }}>{'Money since the last closing' + (t.sinceLabel ? ' (' + t.sinceLabel + ')' : '') + ', plus the starting cash. The operator counts the drawer against this; any gap lands on their shift summary.'}</div>
     </>
   );
 }
@@ -80,7 +80,8 @@ export default function OwnerDesktop() {
   /* ---------- Overview: today's picture, built from live state ---------- */
   const hr = shopTime().h;
   const greeting = (hr < 11 ? 'Good morning' : (hr < 15 ? 'Good afternoon' : 'Good evening')) + ', ' + ((S.me && S.me.name) || 'Owner');
-  const t = closeFigures();
+  const t = closeFigures();          // the drawer now (since the last closing + starting cash)
+  const rev = todayRevenue();        // today's revenue (business day, resets 03:00)
   const lf = liveFloor(S);
   const running = S.LIVE_ROOMS.filter((r) => S.billingState[r.id] && S.billingState[r.id].running);
   const floorPct = Math.round(running.length / S.LIVE_ROOMS.length * 100);
@@ -236,13 +237,12 @@ export default function OwnerDesktop() {
                       <path d="M12 1v22" />
                       <path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
                     </svg>
-                    In the drawer today
+                    Revenue today
                   </div>
-                  <div className="v glow" id="od-today-total">{rupiah(t.total)}</div>
+                  <div className="v glow" id="od-today-total">{rupiah(rev.total)}</div>
                   <div className="n" id="od-today-split">
-                    <span style={{ color: "var(--text-dim)" }}>Cash {rupiah(t.cash)}</span>
-                    <span style={{ opacity: "0.4" }}>&middot;</span><span style={{ color: "var(--text-dim)" }}>QRIS {rupiah(t.qris)}</span>
-                    {t.refunds ? <span className="pill inuse" style={{ fontSize: "9px" }}>-{rupiah(t.refunds)} refunded</span> : null}
+                    <span style={{ color: "var(--text-dim)" }}>Cash {rupiah(rev.cash)}</span>
+                    <span style={{ opacity: "0.4" }}>&middot;</span><span style={{ color: "var(--text-dim)" }}>QRIS {rupiah(rev.qris)}</span>
                   </div>
                 </div>
                 <div className="od-tile calm">
@@ -710,6 +710,10 @@ export default function OwnerDesktop() {
             {/* ========== SETTINGS ========== */}
             <div className="od-panel" data-section="settings" style={{ display: panel('settings') }}>
               <div className="od-grid od-2">
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h">Shop hours &amp; money</span></div>
+                  <div className="od-cardbody"><ShopRules /></div>
+                </div>
                 <div className="od-card">
                   <div className="od-cardhead"><span className="h">QRIS payment</span></div>
                   <div className="od-cardbody"><QrisSettings /></div>

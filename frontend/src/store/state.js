@@ -99,7 +99,7 @@ export function staffDefaults() {
     slotsTaken: {},
     slotsByDate: {},
     bookingDates: [],
-    bookingRules: { daysAhead: 7, graceMin: 15, openHour: 10, slotCount: 14, tz: 'Asia/Jakarta' },
+    bookingRules: { daysAhead: 7, graceMin: 5, openHour: 10, slotCount: 15, lastStartHour: 24, closeMin: 1590, closeLabel: '02.30', dayStartHour: 3, tz: 'Asia/Jakarta' },
     POINT_BLOCK_PTS: 5,
     POINT_BLOCK_RP: 5000,
     LIVE_ROOMS: [],
@@ -123,8 +123,10 @@ export function staffDefaults() {
     liveTxns: [],
     liveCollectedToday: 0,
     ownerFeedbacks: [],
+    drawerFloat: 0,                  // owner: starting cash in the drawer per shift
     bookingHistory: [],              // owner: booking slips of the last 45 days, any status
-    closeSeed: { cash: 0, qris: 0 }
+    /* operator: what the drawer / QRIS app should hold at the next closing (server) */
+    closeExpect: null
   };
 }
 

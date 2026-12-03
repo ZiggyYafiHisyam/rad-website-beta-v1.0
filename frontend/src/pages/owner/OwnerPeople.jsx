@@ -1,7 +1,7 @@
 import { useStore, ownerOpenOperatorEditor, setMemberSearch, showPage } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
 import { OperatorList, RequestList, MemberList } from '../../components/OwnerParts';
-import { QrisSettings, ResetTransactions, BackupDownload } from '../../components/OwnerSettings';
+import { QrisSettings, ResetTransactions, BackupDownload, ShopRules } from '../../components/OwnerSettings';
 import { Avatar } from '../../components/Profile';
 
 export default function OwnerPeople() {
@@ -46,6 +46,10 @@ export default function OwnerPeople() {
           </div>
           <input id="owner-member-search" type="text" placeholder="Search name or number" value={S.memberSearch} onChange={(e) => setMemberSearch(e.target.value)} style={{ margin: "12px 0 10px" }} />
           <div id="owner-member-list" style={{ marginBottom: "26px" }}><MemberList /></div>
+          <div style={{ borderTop: "2px solid var(--amber)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Shop hours &amp; money</div>
+          </div>
+          <div style={{ margin: "12px 0 26px" }}><ShopRules /></div>
           <div id="owner-settings" style={{ borderTop: "2px solid var(--green)", paddingTop: "12px", marginBottom: "6px" }}>
             <div className="h-title" style={{ fontSize: "15px" }}>QRIS payment</div>
           </div>

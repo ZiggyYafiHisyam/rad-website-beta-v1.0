@@ -118,3 +118,19 @@ export async function myChangePassword(current, next, confirm) {
   try { await api('POST', '/me/password', { current, next }); return ''; }
   catch (e) { return e.message; }
 }
+
+/* ---------- selisih: the owner settles a closing's gap with a note ---------- */
+export async function ownerResolveGap(shift) {
+  const note = window.prompt('How was the gap of ' + (shift.disc < 0 ? '−' : '+') + 'Rp ' + Math.abs(shift.disc).toLocaleString('id-ID') +
+    ' (' + shift.by + ', ' + shift.at + ') settled?\nE.g. "Short Rp 5.000 — Qori pays it back" or "Counting mistake, found in the drawer".');
+  if (note === null) return;
+  if (!note.trim()) { alert('Write a short note on how it was settled.'); return; }
+  try { await api('POST', '/owner/shifts/' + shift.id + '/resolve', { note: note.trim() }); }
+  catch (e) { alert(e.message); }
+}
+
+/* ---------- shop hours & money (owner) ---------- */
+export async function ownerSaveShopRules(form) {
+  try { return { changed: await api('PUT', '/owner/shop-rules', form) }; }
+  catch (e) { return { error: e.message }; }
+}

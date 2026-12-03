@@ -4,13 +4,28 @@
 export const TZ = process.env.SHOP_TZ || 'Asia/Jakarta';
 export const MEMBER_POINT_CAP = 300;
 
-/* ---------- opening hours & booking rules ---------- */
-export const OPEN_HOUR = 10;        // first bookable slot 10.00
-export const SLOT_COUNT = 14;       // ... last slot 23.00
+/* ---------- business day, opening hours & booking rules ----------
+   The shop is open past midnight, so a business day runs 03:00 → 03:00:
+   a sale at 01:30 on 4 Dec belongs to 3 Dec (its revenue, closing, stats).
+   Hours are written on the business clock: 24 = 00:00, 26.5 = 02:30 that night. */
+export const DAY_START_HOUR = 3;
+export const MAX_CLOSE_MIN = 26 * 60 + 30;       // the latest closing allowed: 02:30
+
+/* Owner-editable (Owner → Settings → Shop hours & money), stored in settings
+   and loaded at the start of every request by loadShopRules() (db.js). */
+export const RULE_DEFAULTS = {
+  openHour: 10,              // first bookable slot 10.00
+  lastStartHour: 24,         // last bookable slot starts 00.00 (and ends 01.00)
+  closeMin: MAX_CLOSE_MIN,   // counter sessions must end by 02.30
+  graceMin: 5,               // unpaid bookings are released this long after their start
+  drawerFloat: 0             // cash a shift starts with in the drawer
+};
+export const RULES = { ...RULE_DEFAULTS };
+export function setRules(r) { Object.assign(RULES, r); }
+/* hourly slots: openHour … lastStartHour */
+export const slotCount = () => RULES.lastStartHour - RULES.openHour + 1;
 /* Customers can book today and up to this many days ahead */
 export const BOOKING_DAYS_AHEAD = Math.max(0, Math.min(30, parseInt(process.env.BOOKING_DAYS_AHEAD || '7', 10) || 0));
-/* A pending booking is released when nobody has started it this long after its slot began */
-export const NO_SHOW_GRACE_MIN = Math.max(1, parseInt(process.env.NO_SHOW_GRACE_MIN || '15', 10) || 15);
 /* Max bookings one WhatsApp number may hold at once (pending, not yet started) */
 export const MAX_PENDING_PER_PHONE = Math.max(1, parseInt(process.env.MAX_PENDING_PER_PHONE || '2', 10) || 2);
 
@@ -80,7 +95,26 @@ export function fmtCompact(ts) {
   const q = parts(ts);
   return p2(q.d) + p2(q.m) + q.y;
 }
-export const todayStr = () => fmtDate(Date.now());
+/* ---------- business day (03:00 → 03:00) ---------- */
+const bizShift = (ts) => ts - DAY_START_HOUR * 3600000;
+/* the business date a moment belongs to: 01:30 on 4 Dec -> '03 Dec 2026' */
+export const bizDate = (ts) => fmtDate(bizShift(ts));
+/* y / m / d / weekday of the business day a moment belongs to */
+export const bizParts = (ts) => parts(bizShift(ts));
+export const todayStr = () => bizDate(Date.now());
+/* hour on the business clock: 10 … 23, then 24 = 00, 25 = 01, 26 = 02 */
+export function bizHour(ts) { return parts(bizShift(ts)).h + DAY_START_HOUR; }
+/* minutes since midnight on the business clock (00:30 -> 1470) */
+export function bizMinutes(ts) { const q = parts(bizShift(ts)); return (q.h + DAY_START_HOUR) * 60 + q.min; }
+/* '24' -> '00.00' */
+export const hourLabel = (h) => p2(h % 24) + '.00';
+/* 1590 -> '02:30' */
+export const minutesLabel = (m) => p2(Math.floor(m / 60) % 24) + ':' + p2(m % 60);
+/* epoch ms when the shop closes on a business date */
+export function closeTs(dateStr) {
+  const p = parseDateStr(dateStr);
+  return p ? zonedTs(p.y, p.m, p.d, 0, RULES.closeMin) : null;
+}
 
 /* Epoch ms for a wall-clock time in the shop's timezone */
 export function zonedTs(y, m, d, h = 0, min = 0) {
@@ -108,7 +142,7 @@ export function slotTs(dateStr, hour) {
 
 /* The dates a customer may book, today first: ['24 Oct 2026', '25 Oct 2026', ...] */
 export function bookingDates() {
-  const now = parts(Date.now());
+  const now = parts(bizShift(Date.now()));
   const out = [];
   for (let i = 0; i <= BOOKING_DAYS_AHEAD; i++) {
     /* noon avoids any edge of the day when stepping forward */
@@ -130,14 +164,14 @@ export function shortIdLabel(dateStr) {
 /* 'Today · 19:55' or '15 Sep · 21:10', decided when the row is read so a
    stored timestamp never says "Today" about yesterday. */
 export function atLabel(ts, sep = ' · ') {
-  const day = fmtDate(ts) === todayStr() ? 'Today' : fmtDay(ts);
+  const day = bizDate(ts) === todayStr() ? 'Today' : fmtDay(bizShift(ts));
   return day + sep + fmtClock(ts);
 }
 
-/* The last n calendar days, newest first: today, yesterday, ... */
+/* The last n business days, newest first: today, yesterday, ... */
 export function lastDates(n) {
   const out = [];
-  const now = Date.now();
+  const now = bizShift(Date.now());
   for (let i = 0; i < n; i++) out.push(fmtDate(now - i * 86400000));
   return out;
 }

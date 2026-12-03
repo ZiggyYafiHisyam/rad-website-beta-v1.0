@@ -2,7 +2,7 @@
    People page and as the Settings panel of the desktop console, so the two
    views share one implementation. (Name / picture / password: Profile.jsx) */
 import { useRef, useState } from 'react';
-import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api, getToken } from '../store';
+import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api, getToken, ownerSaveShopRules, rupiah } from '../store';
 
 const hint = { fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5" };
 const msgStyle = (err) => ({ fontSize: "11px", marginTop: "9px", color: err ? "var(--red)" : "var(--green)" });
@@ -128,6 +128,81 @@ export function BackupDownload() {
       </div>
       <span className="btn sm primary" id="owner-backup-download" style={{ width: "auto", opacity: busy ? "0.6" : undefined }} onClick={download}>{busy ? 'Preparing…' : 'Download backup'}</span>
       {msg ? <div id="owner-backup-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
+    </div>
+  );
+}
+
+/* ---------- Shop hours & money ----------
+   Opening hour, last online booking, closing time (02:30 at the latest), the
+   no-show release and the starting cash in the drawer. The business day — the
+   "today" of revenue, closings and statistics — always rolls over at 03:00. */
+const hhmm = (min) => { const h = Math.floor(min / 60) % 24, m = min % 60; return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; };
+
+export function ShopRules() {
+  const S = useStore();
+  const r = S.bookingRules;
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const f = form || {
+    openHour: r.openHour, lastStart: hhmm((r.lastStartHour || 24) * 60), close: hhmm(r.closeMin || 1590),
+    graceMin: r.graceMin, drawerFloat: String(S.drawerFloat || 0)
+  };
+  const set = (k, v) => setForm({ ...f, [k]: v });
+  /* choices on the business clock: closing every 30 min up to 02:30; bookings on the hour */
+  const closeOpts = [];
+  for (let m = (+f.openHour + 4) * 60; m <= 26 * 60 + 30; m += 30) closeOpts.push(hhmm(m));
+  const lastOpts = [];
+  for (let h = +f.openHour; h <= 26; h++) lastOpts.push(hhmm(h * 60));
+  async function save() {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    const out = await ownerSaveShopRules({ ...f, openHour: +f.openHour, graceMin: +f.graceMin, drawerFloat: parseInt(String(f.drawerFloat).replace(/[^0-9]/g, ''), 10) || 0 });
+    setBusy(false);
+    if (out.error) { setMsg({ err: true, text: out.error }); return; }
+    setForm(null);
+    setMsg({ err: false, text: out.changed && out.changed.length ? 'Saved — operators get a notice.' : 'Nothing changed.' });
+  }
+  const sel = { width: "100%" };
+  return (
+    <div id="owner-shop-rules" style={{ maxWidth: "420px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 12px" }}>
+        <div>
+          <label>Opens at</label>
+          <select id="rules-open" style={sel} value={f.openHour} onChange={(e) => set('openHour', e.target.value)}>
+            {[6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => <option key={h} value={h}>{hhmm(h * 60)}</option>)}
+          </select>
+        </div>
+        <div>
+          <label>Closes at (max 02:30)</label>
+          <select id="rules-close" style={sel} value={f.close} onChange={(e) => set('close', e.target.value)}>
+            {closeOpts.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+        <div>
+          <label>Last online booking starts</label>
+          <select id="rules-last" style={sel} value={f.lastStart} onChange={(e) => set('lastStart', e.target.value)}>
+            {lastOpts.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+        <div>
+          <label>No-show release after (min)</label>
+          <input id="rules-grace" type="number" min="1" max="60" value={f.graceMin} onChange={(e) => set('graceMin', e.target.value)} />
+        </div>
+        <div style={{ gridColumn: "1 / -1" }}>
+          <label>Starting cash in the drawer, every shift</label>
+          <input id="rules-float" type="text" inputMode="numeric" value={f.drawerFloat} onChange={(e) => set('drawerFloat', e.target.value)} />
+          <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "4px" }}>
+            {'Now ' + rupiah(parseInt(String(f.drawerFloat).replace(/[^0-9]/g, ''), 10) || 0) + '. Added to the cash the operator should count at closing.'}
+          </div>
+        </div>
+      </div>
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5", margin: "10px 0 12px" }}>
+        Times after midnight belong to the same night. The day itself — today’s revenue, closings and statistics — resets at 03:00.
+        A booking at 00:00 on Wednesday means the first hour after Wednesday night’s midnight.
+      </div>
+      <span className="btn sm primary" id="rules-save" style={{ width: "auto", opacity: busy ? "0.6" : undefined }} onClick={save}>{busy ? 'Saving…' : 'Save shop settings'}</span>
+      {msg ? <div id="rules-msg" style={msgStyle(msg.err)}>{msg.text}</div> : null}
     </div>
   );
 }
