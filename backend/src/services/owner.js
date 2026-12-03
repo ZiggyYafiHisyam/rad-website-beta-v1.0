@@ -95,25 +95,24 @@ export async function saveRewards(db, body) {
   return db.tx(async (db) => {
     const rp = int(body.rp, 'Rp per block', { min: 1000 });
     const pts = int(body.pts, 'Points per block', { min: 1 });
-    /* redeem rate: every redeemPts points take redeemRp off a bill */
-    const redeemPts = int(body.redeemPts, 'Points per redeem step', { min: 1, max: MEMBER_POINT_CAP, required: false });
-    const redeemRp = int(body.redeemRp, 'Rp off per redeem step', { min: 500, max: 1000000, required: false });
+    const roomIds = new Set((await db.all('SELECT id FROM rooms')).map((r) => r.id));
     const out = [];
     arr(body.rows, 'rewards').forEach((rw) => {
       const name = String(rw.name || '').trim();
       if (!name) return;
-      const cost = int(rw.cost, 'Point cost for "' + name + '"', { min: 0 });
+      const cost = int(rw.cost, 'Point cost for "' + name + '"', { min: 1 });
       if (cost > MEMBER_POINT_CAP) throw bad('"' + name + '" costs more than the ' + MEMBER_POINT_CAP + '-point cap.');
-      /* value: what the reward is worth on a bill (Rp) — 0 for merch / non-money rewards */
-      const value = int(rw.value, 'Value of "' + name + '"', { min: 0, max: 10000000, required: false }) || 0;
-      out.push({ name: name.slice(0, 120), cost, value });
+      /* a reward is free play time: N jam on the TVs / rooms it is for */
+      const hours = int(rw.hours, 'Hours for "' + name + '"', { min: 1, max: 12 });
+      const rooms = [...new Set(arr(rw.rooms || [], 'rooms').map(String))];
+      if (!rooms.length) throw bad('Pick the TVs / rooms "' + name + '" is for.');
+      rooms.forEach((id) => { if (!roomIds.has(id)) throw bad('Unknown TV / room for "' + name + '"'); });
+      out.push({ name: name.slice(0, 120), cost, hours, rooms: rooms.join(',') });
     });
     await setSettingValue(db, 'point_block_rp', rp);
     await setSettingValue(db, 'point_block_pts', pts);
-    if (redeemPts) await setSettingValue(db, 'redeem_pts', redeemPts);
-    if (redeemRp) await setSettingValue(db, 'redeem_rp', redeemRp);
     (await db.run('DELETE FROM rewards'));
-    for (const r of out) await db.run('INSERT INTO rewards (name,cost,value) VALUES (?,?,?)', r.name, r.cost, r.value);
+    for (const r of out) await db.run('INSERT INTO rewards (name,cost,hours,rooms) VALUES (?,?,?,?)', r.name, r.cost, r.hours, r.rooms);
   });
 }
 

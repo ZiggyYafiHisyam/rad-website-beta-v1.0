@@ -66,11 +66,12 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
   a snack kasbon also corrects stock to the shelf count). Kasbon shows in its own list until marked **Paid back**.
   A month's report (PDF / spreadsheet) only downloads once that month has no open gap, and it ends with the gap
   reconciliation (misinput, kasbon, kasbon still owed).
-- **Redeeming points:** every 50 points take Rp 5.000 off a running TV / room bill (the owner sets the rate in Edit
-  rewards). Operators redeem in steps of 50 from **★ Redeem points** on the dashboard (member + running bill), or in the
-  payment popup once a member is attached. The points line can be taken off before payment (points go back), and at
-  checkout any 50-point block the bill no longer needs goes back to the member automatically. Points only ever cover
-  what is still to pay (after a QRIS prepayment). The reward catalog is display-only on the customer Member page.
+- **Redeeming points:** every reward is free play time on the TVs / rooms the owner ticks in Edit rewards, e.g.
+  "Free Reguler PS5 · 1 jam" (TV 1–4) or "Free Private Room · 1 jam". Operators redeem from **★ Redeem points**
+  (member + running bill + a reward that fits that unit) or in the payment popup once a member is attached. It takes
+  exactly that time's price off the bill (the session's own rate); the points are spent — nothing is given back at
+  checkout. × on the bill line is only for correcting a mistake (points back). Rewards never pay for snacks, and
+  can't go on a bill already prepaid by QRIS.
 - **Bookings start on time:** a booking's Start session unlocks at its slot time (17.00 booking → from 17.00).
 - **Shop QRIS everywhere:** the QRIS the owner uploads shows on every counter payment, not just online bookings.
 - **TV / room photos:** Owner → Stock & Rewards → TV & Room rates → Edit; tap a picture to change it.

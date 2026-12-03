@@ -64,8 +64,8 @@ test('the owner can set everything up from empty, and a password change sticks',
   assert.equal(r.json.state.snackStock[0].code, 'B-1');
   r = await call('PUT', '/api/owner/addons', { rows: [{ name: 'Extra controller', price: 5000, scope: 'all', units: 2 }] }, o);
   assert.equal(r.json.state.addOns[0].free, 2);
-  r = await call('PUT', '/api/owner/rewards', { rp: 5000, pts: 5, rows: [{ name: 'Free drink', cost: 20 }] }, o);
-  assert.equal(r.json.state.rewardCatalog[0].name, 'Free drink');
+  r = await call('PUT', '/api/owner/rewards', { rp: 5000, pts: 5, rows: [{ name: 'Free TV 1 · 1 jam', cost: 20, hours: 1, rooms: ['billing-tv1'] }] }, o);
+  assert.equal(r.json.state.rewardCatalog[0].name, 'Free TV 1 · 1 jam');
   /* first receipt / refund / shift numbers on an empty database */
   const op = (await call('POST', '/api/auth/login', { role: 'operator', name: 'Qori', password: 'Qori' })).json.token;
   r = await call('POST', '/api/operator/counter-orders', { method: 'Cash', items: [{ id: r.json.state.snackStock[0].id, qty: 2 }] }, op);

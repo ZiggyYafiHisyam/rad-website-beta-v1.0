@@ -20,7 +20,7 @@ import {
   ownerCloseRewardEditor, ownerEditorAddReward, ownerEditorRemoveReward, ownerSaveRewards,
   chargeClose, chargeStep, chargeConfirm, chargeFits, addonFree,
   payCancel, paySelect, payConfirm, payTotal, payMemberSearchSet, payMemberHits, payMemberAttach, payMemberClear,
-  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift, payDue, QRIS_MERCHANT, redeemClose, redeemSet, redeemHits, redeemConfirm, redeemMax, redeemValue, redeemRateLabel, billLeft, payRedeem, payRemoveReward, paySetRedeemPts, ownerUploadRoomPhoto, ownerRemoveRoomPhoto, moneyInput
+  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift, payDue, QRIS_MERCHANT, redeemClose, redeemSet, redeemHits, redeemConfirm, rewardFits, rewardValue, rewardRoomsLabel, ownerEditorToggleRewardRoom, payRedeem, payRemoveReward, ownerUploadRoomPhoto, ownerRemoveRoomPhoto, moneyInput
 } from '../store';
 import DocBody, { RefundDoc } from './DocBody';
 
@@ -726,28 +726,28 @@ function RewardEditorModal() {
           </div>
           <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "7px" }}>Snacks, add-ons and counter orders never earn points.</div>
         </div>
-        <div className="card" style={{ padding: "11px 13px", marginBottom: "14px" }}>
-          <div className="section-label" style={{ margin: "0 0 8px" }}>Redeem rate — money off a TV / room bill</div>
-          <div style={{ display: "grid", gridTemplateColumns: "0.7fr auto 1fr auto", gap: "8px", alignItems: "center" }}>
-            <input type="text" inputMode="numeric" id="redeem-rate-pts" style={{ marginBottom: "0" }} value={ed.redeemPts} onChange={(e) => { ed.redeemPts = e.target.value.replace(/[^0-9]/g, ''); notify(); }} />
-            <span style={{ fontSize: "11px", color: "var(--text-faint)", whiteSpace: "nowrap" }}>poin = Rp</span>
-            <input type="text" inputMode="numeric" id="redeem-rate-rp" style={{ marginBottom: "0" }} value={moneyInput(ed.redeemRp)} onChange={(e) => { ed.redeemRp = moneyInput(e.target.value); notify(); }} />
-            <span style={{ fontSize: "11px", color: "var(--text-faint)" }}>off</span>
-          </div>
-          <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "7px" }}>Operators redeem in steps of this many points, on a running bill or in the payment popup.</div>
-        </div>
-        <div className="section-label" style={{ margin: "0 0 4px" }}>Reward catalog — shown on the customer Member page</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 0.42fr 26px", gap: "6px", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
-          <span>Reward</span>
-          <span>Pts</span>
-          <span />
-        </div>
+        <div className="section-label" style={{ margin: "0 0 4px" }}>Rewards — free play time</div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "10px" }}>Each reward makes N jam free on the TVs / rooms you tick: on the bill it takes exactly that time’s price off.</div>
         <div id="reward-editor-rows">
           {ed.rows.map((rw, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 0.42fr 26px", gap: "6px", alignItems: "center", marginBottom: "7px" }}>
-              <input type="text" value={rw.name} placeholder="Reward" onChange={(e) => { rw.name = e.target.value; notify(); }} />
-              <input type="text" inputMode="numeric" value={rw.cost} placeholder="Pts" onChange={(e) => { rw.cost = e.target.value; notify(); }} />
-              <span style={removeX} onClick={() => ownerEditorRemoveReward(i)}>×</span>
+            <div key={i} className="card reward-edit-row" style={{ padding: "10px 11px", marginBottom: "8px" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 26px", gap: "6px", alignItems: "center" }}>
+                <input type="text" value={rw.name} placeholder="e.g. Free Reguler PS5 · 1 jam" style={{ marginBottom: "0" }} onChange={(e) => { rw.name = e.target.value; notify(); }} />
+                <span style={removeX} onClick={() => ownerEditorRemoveReward(i)}>×</span>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "auto 1fr auto 1fr", gap: "6px", alignItems: "center", marginTop: "6px", fontSize: "11px", color: "var(--text-faint)" }}>
+                <span>Points</span>
+                <input type="text" inputMode="numeric" className="reward-cost" value={rw.cost} placeholder="100" style={{ marginBottom: "0" }} onChange={(e) => { rw.cost = e.target.value.replace(/[^0-9]/g, ''); notify(); }} />
+                <span>Free jam</span>
+                <input type="text" inputMode="numeric" className="reward-hours" value={rw.hours} placeholder="1" style={{ marginBottom: "0" }} onChange={(e) => { rw.hours = e.target.value.replace(/[^0-9]/g, ''); notify(); }} />
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "8px" }}>
+                {S.LIVE_ROOMS.map((room) => {
+                  const on = rw.rooms.indexOf(room.id) > -1;
+                  return <span key={room.id} className={'pill reward-room' + (on ? ' owner' : ' off')} style={{ cursor: "pointer", fontSize: "10px" }} onClick={() => ownerEditorToggleRewardRoom(i, room.id)}>{room.name}</span>;
+                })}
+              </div>
+              <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "6px" }}>{rw.rooms.length ? (rw.hours || 1) + ' jam free on ' + rewardRoomsLabel(rw.rooms) : 'Tick the TVs / rooms it is for'}</div>
             </div>
           ))}
         </div>
@@ -822,7 +822,7 @@ function ChargeModal() {
 }
 
 /* Member & points box inside the payment popup (payMemberRender) */
-function PayMemberBox({ due }) {
+function PayMemberBox() {
   const S = useStore();
   const p = S.ui.pay;
   const m = p.memberPhone ? memberByPhone(p.memberPhone) : null;
@@ -830,7 +830,6 @@ function PayMemberBox({ due }) {
     const off = -p.charges.filter((c) => c.kind === 'reward').reduce((t, c) => t + c.qty * c.price, 0);
     const earnFrom = Math.max(0, p.roomAmt - off);
     const would = pointsFor(earnFrom);
-    const max = redeemMax(m, due);
     const earn = Math.min(would, memberHeadroom(m));
     return (
       <div className="card" style={{ padding: "11px 13px", borderColor: "rgba(167,125,255,0.45)" }}>
@@ -849,15 +848,12 @@ function PayMemberBox({ due }) {
                 {earn < would ? <span style={{ display: "block", color: "var(--amber)", marginTop: "3px" }}>Capped at {MEMBER_POINT_CAP} — {would - earn} pts dropped.</span> : null}
               </>
             )
-            : (earnFrom ? 'Poin penuh (' + MEMBER_POINT_CAP + ') — nothing added. Use some points on this bill first.' : 'No points earned — the room time was paid with points.')}
+            : (earnFrom ? 'Poin penuh (' + MEMBER_POINT_CAP + ') — nothing added. Use a reward on this bill first.' : 'No points earned — the room time was paid with a reward.')}
         </div>
-        {max ? (
+        {!p.prepaid && S.rewardCatalog.some((rw) => rewardFits(rw, p.boxId)) ? (
           <div id="pay-use-points" style={{ marginTop: "9px", paddingTop: "9px", borderTop: "1px solid var(--border)" }}>
-            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "6px" }}>{'Use points on this bill · ' + redeemRateLabel()}</div>
-            <PointsStepper id="pay-redeem" value={p.redeemPts || S.REDEEM_PTS} max={max} onChange={paySetRedeemPts} />
-            <div className="btn sm" id="pay-redeem-apply" style={{ marginTop: "8px", width: "100%", textAlign: "center", borderColor: "var(--purple)", color: "var(--purple)" }} onClick={() => payRedeem(Math.min(p.redeemPts || S.REDEEM_PTS, max))}>
-              {'Apply ' + Math.min(p.redeemPts || S.REDEEM_PTS, max) + ' pts · −' + rupiah(redeemValue(Math.min(p.redeemPts || S.REDEEM_PTS, max)))}
-            </div>
+            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "6px" }}>Use a reward on this bill (tap to redeem)</div>
+            <RewardChoices member={m} boxId={p.boxId} selected={null} onPick={(id) => payRedeem(id)} idPrefix="pay" />
           </div>
         ) : null}
       </div>
@@ -882,20 +878,21 @@ function PayMemberBox({ due }) {
   );
 }
 
-/* Points stepper in steps of REDEEM_PTS, capped by `max` */
-function PointsStepper({ id, value, max, onChange }) {
+/* Reward cards for one bill: fitting rewards first, greyed when unaffordable */
+function RewardChoices({ member, boxId, selected, onPick, idPrefix }) {
   const S = useStore();
-  const step = S.REDEEM_PTS;
-  const v = Math.min(value || 0, max);
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-      <span className="btn sm ghost" id={id + '-minus'} style={{ padding: "5px 12px", opacity: v > step ? 1 : 0.4 }} onClick={() => v > step && onChange(v - step)}>−</span>
-      <span id={id + '-pts'} style={{ fontFamily: "'Rajdhani',sans-serif", fontSize: "18px", fontWeight: "600", minWidth: "62px", textAlign: "center" }}>{v + ' pts'}</span>
-      <span className="btn sm ghost" id={id + '-plus'} style={{ padding: "5px 12px", opacity: v + step <= max ? 1 : 0.4 }} onClick={() => v + step <= max && onChange(v + step)}>+</span>
-      <span className="btn sm ghost" id={id + '-max'} style={{ fontSize: "10.5px", padding: "4px 9px", opacity: max && v < max ? 1 : 0.4 }} onClick={() => max && onChange(max)}>Max</span>
-      <span id={id + '-off'} style={{ marginLeft: "auto", fontSize: "13px", color: "var(--purple)", fontWeight: "600" }}>{'−' + rupiah(redeemValue(v))}</span>
-    </div>
-  );
+  const fits = S.rewardCatalog.filter((rw) => rewardFits(rw, boxId));
+  if (!fits.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)" }}>No reward in the catalog is for this TV / room.</div>;
+  return fits.map((rw) => {
+    const can = member.points >= rw.cost, on = selected === rw.id;
+    return (
+      <div key={rw.id} className={'card ' + idPrefix + '-reward' + (on ? ' selected' : '')} onClick={can ? () => onPick(rw.id) : undefined}
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", padding: "9px 11px", marginBottom: "5px", cursor: can ? "pointer" : "not-allowed", opacity: can ? 1 : 0.4, borderColor: on ? "var(--purple)" : undefined }}>
+        <span style={{ fontSize: "12.5px" }}>{rw.name}<span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{rw.hours + ' jam free · −' + rupiah(rewardValue(rw, boxId)) + ' on this bill'}</span></span>
+        <span className="pill owner" style={{ fontSize: "10px", whiteSpace: "nowrap" }}>{rw.cost} pts</span>
+      </div>
+    );
+  });
 }
 
 /* ============ MODAL: REDEEM POINTS (operator) ============ */
@@ -906,9 +903,9 @@ function RedeemModal() {
   const m = r.memberId ? S.ownerMembers.find((x) => x.id === r.memberId) : null;
   const hits = m ? [] : redeemHits();
   const running = S.LIVE_ROOMS.filter((room) => S.billingState[room.id] && S.billingState[room.id].running);
-  const left = r.boxId ? billLeft(r.boxId) : null;
-  const max = m ? redeemMax(m, left) : 0;
-  const pts = Math.min(r.pts || 0, max);
+  const reward = r.rewardId ? S.rewardCatalog.find((x) => x.id === r.rewardId && rewardFits(x, r.boxId)) : null;
+  const prepaid = r.boxId && S.billingState[r.boxId] && S.billingState[r.boxId].prepaid > 0;
+  const ready = m && r.boxId && reward && !prepaid;
   return (
     <div id="redeem-modal" className="modal-overlay" style={overlay('0.7', "80", "20px")}>
       <div className="modal-card" style={{ width: "420px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: "14px", padding: "20px" }}>
@@ -916,14 +913,14 @@ function RedeemModal() {
           <div className="h-title" style={{ fontSize: "16px" }}>Redeem points</div>
           <span style={closeX} onClick={redeemClose}>×</span>
         </div>
-        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>{redeemRateLabel() + ' a running TV / room bill. Points come off right away; × on the bill gives them back, and blocks the bill doesn’t need go back at payment.'}</div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>A reward makes room time free on a running bill — exactly that time’s price comes off. The points are spent (× on the bill undoes a mistake).</div>
         <label>Member</label>
         {m ? (
           <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", marginBottom: "12px", borderColor: "rgba(167,125,255,0.45)" }}>
             <span><span style={{ fontSize: "13px", fontWeight: "600" }}>{m.name}</span><span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)" }}>{m.phone}</span></span>
             <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span className="pill owner" id="redeem-points">{m.points + ' pts'}</span>
-              <span className="btn sm ghost" style={{ fontSize: "10px", padding: "3px 8px" }} onClick={() => redeemSet('memberId', null)}>Change</span>
+              <span className="btn sm ghost" style={{ fontSize: "10px", padding: "3px 8px" }} onClick={() => { redeemSet('memberId', null); redeemSet('rewardId', null); }}>Change</span>
             </span>
           </div>
         ) : (
@@ -932,7 +929,7 @@ function RedeemModal() {
             <div style={{ marginBottom: "10px" }}>
               {r.search.trim().length >= 2 && !hits.length ? <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "4px 0" }}>No member matches.</div> : null}
               {hits.map((h) => (
-                <div key={h.id} className="card redeem-hit" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 11px", marginBottom: "5px", cursor: "pointer" }} onClick={() => { redeemSet('memberId', h.id); redeemSet('pts', S.REDEEM_PTS); }}>
+                <div key={h.id} className="card redeem-hit" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 11px", marginBottom: "5px", cursor: "pointer" }} onClick={() => redeemSet('memberId', h.id)}>
                   <span><span style={{ fontSize: "12.5px" }}>{h.name}</span><span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{h.phone}</span></span>
                   <span className="pill owner" style={{ fontSize: "10px" }}>{h.points} pts</span>
                 </div>
@@ -941,19 +938,20 @@ function RedeemModal() {
           </>
         )}
         <label>Bill</label>
-        <select id="redeem-box" value={r.boxId} onChange={(e) => redeemSet('boxId', e.target.value)}>
+        <select id="redeem-box" value={r.boxId} onChange={(e) => { redeemSet('boxId', e.target.value); redeemSet('rewardId', null); }}>
           <option value="">{running.length ? 'Pick a running bill…' : 'No bill is running'}</option>
-          {running.map((room) => <option key={room.id} value={room.id}>{room.name + ' · ' + S.billingState[room.id].customer + ' · ' + rupiah(billLeft(room.id)) + ' so far'}</option>)}
+          {running.map((room) => <option key={room.id} value={room.id}>{room.name + ' · ' + S.billingState[room.id].customer}</option>)}
         </select>
         {m && r.boxId ? (
           <>
-            <label>Points to use</label>
-            {max ? <PointsStepper id="redeem" value={pts} max={max} onChange={(v) => redeemSet('pts', v)} />
-              : <div style={{ fontSize: "11.5px", color: "var(--amber)" }}>{m.points < S.REDEEM_PTS ? m.name + ' needs at least ' + S.REDEEM_PTS + ' points.' : 'Nothing left to pay on this bill.'}</div>}
+            <label>Reward</label>
+            {prepaid
+              ? <div style={{ fontSize: "11.5px", color: "var(--amber)" }}>This bill was already paid by QRIS at booking — there’s no room time left to make free.</div>
+              : <div id="redeem-rewards"><RewardChoices member={m} boxId={r.boxId} selected={r.rewardId} onPick={(id) => redeemSet('rewardId', id)} idPrefix="redeem" /></div>}
           </>
         ) : null}
-        <div className="btn primary" id="redeem-confirm" style={{ marginTop: "14px", opacity: m && r.boxId && pts ? 1 : 0.5 }} onClick={() => { if (pts !== r.pts) redeemSet('pts', pts); redeemConfirm(); }}>
-          {m && r.boxId && pts ? 'Redeem ' + pts + ' pts · ' + rupiah(redeemValue(pts)) + ' off' : 'Redeem'}
+        <div className="btn primary" id="redeem-confirm" style={{ marginTop: "14px", opacity: ready ? 1 : 0.5 }} onClick={redeemConfirm}>
+          {ready ? 'Redeem ' + reward.cost + ' pts · ' + rupiah(rewardValue(reward, r.boxId)) + ' off' : 'Redeem'}
         </div>
       </div>
     </div>
@@ -997,7 +995,7 @@ function PaymentModal() {
               ) : null}
               {rewards.length ? (
                 <>
-                  <div style={{ ...faintHead, marginTop: "8px" }}>Points redeemed</div>
+                  <div style={{ ...faintHead, marginTop: "8px" }}>Rewards redeemed</div>
                   {rewards.map((c, i) => (
                     <div key={i} className="doc-line pay-reward">
                       <span style={{ color: "var(--purple)" }}>{'★ ' + c.name + (c.pts ? ' · ' + c.pts + ' pts' : '')}</span>
@@ -1019,7 +1017,7 @@ function PaymentModal() {
             </div>
           </div>
           <div className="section-label" style={{ margin: "16px 0 8px" }}>Member & points</div>
-          <div id="pay-member-box"><PayMemberBox due={due} /></div>
+          <div id="pay-member-box"><PayMemberBox /></div>
           {due > 0 ? (
             <>
               <div className="section-label" style={{ margin: "16px 0 8px" }}>How is the customer paying{prepaid ? ' the rest' : ''}?</div>
@@ -1028,7 +1026,7 @@ function PaymentModal() {
                 <div className={'btn ghost payment-method-btn' + (p.method === 'QRIS' ? ' selected' : '')} id="pay-btn-qris" onClick={() => paySelect('QRIS')}>QRIS</div>
               </div>
             </>
-          ) : <div id="pay-nothing-due" style={{ fontSize: "11.5px", color: "var(--green)", marginTop: "14px" }}>{prepaid ? 'Fully prepaid by QRIS — nothing to collect.' : 'Nothing to collect — the redeemed points cover the bill.'}</div>}
+          ) : <div id="pay-nothing-due" style={{ fontSize: "11.5px", color: "var(--green)", marginTop: "14px" }}>{prepaid ? 'Fully prepaid by QRIS — nothing to collect.' : 'Nothing to collect — the reward covers the bill.'}</div>}
           <div className="btn primary" style={{ marginTop: "14px" }} onClick={payConfirm}>{due > 0 ? 'Mark as paid & send receipt' : 'Close the bill & send receipt'}</div>
         </div>
         {p.method === 'QRIS' && due > 0 ? (

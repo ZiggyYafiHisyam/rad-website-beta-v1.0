@@ -160,52 +160,54 @@ test('snack gaps: misinput keeps stock, kasbon corrects stock to the shelf count
   assert.equal(r.json.state.ownerShifts[0].snackStatus, net < 0 ? 'kasbon' : 'misinput');
 });
 
-test('redeem points: 50 pts = Rp 5.000 off a running bill; removing it or not needing it gives the points back', async () => {
+test('redeem: a reward is free play time on its own TVs / rooms; points are spent for good', async () => {
   const owner = await login('owner', 'owner', 'owner');
   const op = await login('operator', 'Zeke', 'Zeke');
-  let st = (await call('GET', '/state', undefined, op)).json.state;
-  assert.deepEqual([st.REDEEM_PTS, st.REDEEM_RP], [50, 5000]);
-  const m = st.ownerMembers.find((x) => x.points >= 150);
+  const tvs = ['billing-tv1', 'billing-tv2', 'billing-tv3', 'billing-tv4'];
+  /* the editor wants rooms and hours */
+  assert.equal((await call('PUT', '/owner/rewards', { rp: 5000, pts: 5, rows: [{ name: 'X', cost: 50, hours: 1, rooms: [] }] }, owner)).status, 400);
+  let r = await call('PUT', '/owner/rewards', { rp: 5000, pts: 5, rows: [
+    { name: 'Free Reguler PS5 · 1 jam', cost: 100, hours: 1, rooms: tvs },
+    { name: 'Free Private Room · 2 jam', cost: 150, hours: 2, rooms: ['billing-private'] }] }, owner);
+  assert.equal(r.status, 200);
+  const [reg, priv] = r.json.state.rewardCatalog;
+  assert.deepEqual(reg.rooms, tvs);
+  const st = (await call('GET', '/state', undefined, op)).json.state;
+  const m = st.ownerMembers.find((x) => x.points >= 250);
   const pts = () => call('GET', '/state', undefined, op).then((x) => x.json.state.ownerMembers.find((y) => y.id === m.id).points);
-  /* needs a running bill, steps of 50, enough points */
-  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, pts: 50 }, op)).status, 400);
-  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, pts: 50, boxId: 'billing-private' }, op)).status, 409);
+  const rate = (id) => st.LIVE_ROOMS.find((x) => x.id === id).rate;
+  /* needs a running bill, and the right one */
+  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, rewardId: reg.id }, op)).status, 400);
+  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, rewardId: reg.id, boxId: 'billing-tv1' }, op)).status, 409);
+  await call('POST', '/operator/sessions', { boxId: 'billing-tv1', customer: m.name, mode: 'personal' }, op);
   await call('POST', '/operator/sessions', { boxId: 'billing-private', customer: m.name, mode: 'personal' }, op);
-  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, pts: 70, boxId: 'billing-private' }, op)).status, 400);
-  const poor = st.ownerMembers.find((x) => x.points < 50);
-  if (poor) assert.equal((await call('POST', '/operator/redeem', { memberId: poor.id, pts: 50, boxId: 'billing-private' }, op)).status, 409);
-  /* 100 pts → −Rp 10.000 on the bill */
-  let r = await call('POST', '/operator/redeem', { memberId: m.id, pts: 100, boxId: 'billing-private' }, op);
+  assert.equal((await call('POST', '/operator/redeem', { memberId: m.id, rewardId: priv.id, boxId: 'billing-tv1' }, op)).status, 409);
+  const poor = st.ownerMembers.find((x) => x.points < 100);
+  if (poor) assert.equal((await call('POST', '/operator/redeem', { memberId: poor.id, rewardId: reg.id, boxId: 'billing-tv1' }, op)).status, 409);
+  /* free 1 jam on TV 1 → exactly one hour of TV 1 off */
+  r = await call('POST', '/operator/redeem', { memberId: m.id, rewardId: reg.id, boxId: 'billing-tv1' }, op);
   assert.equal(r.status, 200);
-  const line = r.json.state.sessionCharges['billing-private'].find((c) => c.kind === 'reward');
-  assert.deepEqual([line.price, line.pts], [-10000, 100]);
+  const line = r.json.state.sessionCharges['billing-tv1'].find((c) => c.kind === 'reward');
+  assert.deepEqual([line.price, line.pts], [-rate('billing-tv1'), 100]);
   assert.equal(await pts(), m.points - 100);
-  /* take it off: points back */
-  r = await call('DELETE', '/operator/sessions/billing-private/rewards/' + line.id, undefined, op);
+  /* operator takes it off by mistake → points back; then puts it on again */
+  await call('DELETE', '/operator/sessions/billing-tv1/rewards/' + line.id, undefined, op);
   assert.equal(await pts(), m.points);
-  assert.ok(!r.json.state.sessionCharges['billing-private'].some((c) => c.kind === 'reward'));
-  /* again, then pay 1 jam */
-  await call('POST', '/operator/redeem', { memberId: m.id, pts: 50, boxId: 'billing-private' }, op);
-  r = await call('POST', '/operator/sessions/billing-private/checkout', { method: 'Cash' }, op);
-  const rate = st.LIVE_ROOMS.find((x) => x.id === 'billing-private').rate;
-  assert.equal(r.json.data.total, rate - 5000);
-  assert.ok(r.json.data.charges.some((c) => c.kind === 'reward' && c.price === -5000));
-
-  /* owner changes the rate; more points than the bill needs → the unused blocks come back */
-  r = await call('PUT', '/owner/rewards', { rp: 5000, pts: 5, redeemPts: 50, redeemRp: 20000, rows: [] }, owner);
-  assert.equal(r.json.state.REDEEM_RP, 20000);
-  await db.run('UPDATE members SET points=300 WHERE id=?', m.id);
-  await call('POST', '/operator/sessions', { boxId: 'billing-private', customer: m.name, mode: 'personal' }, op);
-  await call('POST', '/operator/redeem', { memberId: m.id, pts: 300, boxId: 'billing-private' }, op);   // −120.000
-  assert.equal(await pts(), 0);
-  r = await call('POST', '/operator/sessions/billing-private/checkout', { method: 'Cash' }, op);
+  await call('POST', '/operator/redeem', { memberId: m.id, rewardId: reg.id, boxId: 'billing-tv1' }, op);
+  /* played 1:59 → 2 jam, minus one free hour */
+  await db.run('UPDATE sessions SET started_at=started_at-7140000, resumed_at=resumed_at-7140000 WHERE box_id=?', 'billing-tv1');
+  r = await call('POST', '/operator/sessions/billing-tv1/checkout', { method: 'Cash' }, op);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.data.hours, 2);
+  assert.equal(r.json.data.total, r.json.data.roomAmt - rate('billing-tv1'));
+  /* free 2 jam on a 1-jam personal bill: the room is free, nothing comes back, snacks are still paid */
+  r = await call('POST', '/operator/redeem', { memberId: m.id, rewardId: priv.id, boxId: 'billing-private' }, op);
   assert.equal(r.status, 200);
+  const before = await pts();
+  r = await call('POST', '/operator/sessions/billing-private/checkout', { method: 'Cash' }, op);
   assert.equal(r.json.data.total, 0);
-  const used = Math.ceil(rate / 20000);          // blocks the bill needed
-  const back = 300 - used * 50;
-  const got = r.json.data.charges.find((c) => c.kind === 'reward');
-  assert.equal(got.price, -rate);                 // covers exactly the bill
-  assert.equal(await pts(), back);                // and no points are awarded on a zero room bill
+  assert.equal(r.json.data.charges.find((c) => c.kind === 'reward').price, -r.json.data.roomAmt);
+  assert.equal(await pts(), before);
 });
 
 test('owner sets a TV / room photo; customers get it in the room list', async () => {

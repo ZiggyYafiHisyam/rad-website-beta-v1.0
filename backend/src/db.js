@@ -195,6 +195,11 @@ DO $$ BEGIN
     ALTER TABLE session_charges ADD COLUMN member_id INTEGER;
     ALTER TABLE session_charges ADD COLUMN pts INTEGER;
   END IF;
+  /* a reward is "free N jam" on chosen TVs / rooms (room ids, comma separated) */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='rewards' AND column_name='rooms') THEN
+    ALTER TABLE rewards ADD COLUMN hours INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE rewards ADD COLUMN rooms TEXT NOT NULL DEFAULT '';
+  END IF;
   /* TV / room photo set by the owner (the image is in files as room:<id>) */
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='rooms' AND column_name='photo_v') THEN
     ALTER TABLE rooms ADD COLUMN photo_v BIGINT;
@@ -301,8 +306,6 @@ async function seed(db, { demo = wantDemo() } = {}) {
   const setSetting = (k, v) => db.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', k, String(v));
   await setSetting('point_block_pts', '5');
   await setSetting('point_block_rp', '5000');
-  await setSetting('redeem_pts', '50');
-  await setSetting('redeem_rp', '5000');
   /* float carried into the drawer at the first shift (demo uses the sample numbers) */
   await setSetting('close_seed_cash', demo ? '250000' : (process.env.SEED_OPENING_CASH || '0'));
   await setSetting('close_seed_qris', demo ? '170000' : '0');
@@ -344,10 +347,9 @@ async function seedDemo(db) {
   await db.run('INSERT INTO addons (name,price,scope,units,booked,upgrades_to,sort) VALUES (?,?,?,?,?,?,?)', 'Extra controller (PS 4)', 5000, 'ps4', 4, 0, null, 0);
   await db.run('INSERT INTO addons (name,price,scope,units,booked,upgrades_to,sort) VALUES (?,?,?,?,?,?,?)', 'Extra controller (PS 5)', 10000, 'ps5', 3, 0, null, 1);
   await db.run('INSERT INTO addons (name,price,scope,units,booked,upgrades_to,sort) VALUES (?,?,?,?,?,?,?)', 'PS 5 for Room', 15000, 'room', 2, 0, 'ps5', 2);
-  for (const r of [['Mineral water', 20], ['Pop Mie + Pucuk', 45], ['Snack bundle (Kacang + Cimory)', 60],
-    ['Free 1 jam TV reguler', 110], ['RAD lanyard merch', 150], ['Free 1 jam Private Room', 180],
-    ['Free 2 jam VIP Room', 280], ['Lounge Room 2 jam (max 10 orang)', 300]]) {
-    await db.run('INSERT INTO rewards (name,cost) VALUES (?,?)', ...r);
+  for (const r of [['Free Reguler PS5 · 1 jam', 110, 1, 'billing-tv1,billing-tv2,billing-tv3,billing-tv4'],
+    ['Free Private Room · 1 jam', 180, 1, 'billing-private'], ['Free VIP Room · 2 jam', 280, 2, 'billing-vip']]) {
+    await db.run('INSERT INTO rewards (name,cost,hours,rooms) VALUES (?,?,?,?)', ...r);
   }
 
   /* members */
@@ -454,10 +456,6 @@ async function prepare(db, { reset = false, demo } = {}) {
     const defaults = { ...RULE_DEFAULTS, drawerFloat: parseInt(oldFloat, 10) || RULE_DEFAULTS.drawerFloat };
     for (const [k, key] of Object.entries(RULE_KEYS)) {
       await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(defaults[k]));
-    }
-    /* points redeem rate (50 pts = Rp 5.000 off a bill) on databases made before it */
-    for (const [key, v] of [['redeem_pts', 50], ['redeem_rp', 5000]]) {
-      await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(v));
     }
     await loadShopRules(t);
     /* Token signing secret: AUTH_SECRET if set, otherwise generated once and

@@ -2,7 +2,7 @@
    counter snack orders and booking edits. Every export runs in one database
    transaction, so a failed step never leaves half a payment behind. */
 import { sessionElapsed } from './snapshot.js';
-import { fitRewardLines } from './redeem.js';
+import { capRewardLines } from './redeem.js';
 import {
   audit, liveTxn, sessionLog, memberAward, roomOrThrow, addonFits, addonFree, addonRelease
 } from './core.js';
@@ -204,11 +204,8 @@ export async function checkout(db, op, boxId, body) {
       note = 'selesai · ' + hours + ' jam penuh';
     }
     const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
-    /* points lines are negative (redeemed points). They only ever cover what is
-       still to pay (after a QRIS prepayment); unneeded blocks go back first. */
-    const lines = await chargesOf(db, boxId);
-    const subtotal = roomAmt + lines.filter((c) => c.kind !== 'reward').reduce((t, c) => t + c.qty * c.price, 0);
-    const charges = await fitRewardLines(db, lines, Math.max(0, subtotal - Math.min(s.prepaid || 0, subtotal)), room.name);
+    /* reward lines are negative (free room time bought with points) */
+    const charges = capRewardLines(await chargesOf(db, boxId), roomAmt);
     const total = Math.max(0, roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0));
     const rewardOff = -charges.filter((c) => c.kind === 'reward').reduce((t, c) => t + c.qty * c.price, 0);
     /* prepaid QRIS (confirmed booking): only the rest is collected now; the
@@ -224,7 +221,7 @@ export async function checkout(db, op, boxId, body) {
 
     const seq = await insertReceipt(db, {
       room: room.name, cust: s.customer, hours, roomAmt, total: due,
-      charges: charges.map((c) => c.kind === 'reward' ? { kind: c.kind, name: c.name + ' (' + c.pts + ' pts)', qty: c.qty, price: c.price } : { kind: c.kind, name: c.name, qty: c.qty, price: c.price }), method, by: op, note, reason,
+      charges: charges.map((c) => ({ kind: c.kind, name: c.kind === 'reward' && c.pts ? c.name + ' (' + c.pts + ' pts)' : c.name, qty: c.qty, price: c.price })), method, by: op, note, reason,
       prepaid, prepaidRef: s.prepaid_ref,
       memberName: award && award.member.name, memberPhone: award && award.member.phone,
       pts: award ? award.earned : 0, ptsBalance: award ? award.balance : null,

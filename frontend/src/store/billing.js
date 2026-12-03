@@ -310,26 +310,14 @@ export function payMemberAttach(phone) {
   payRefresh();
 }
 
-/* What a running bill comes to so far (fixed: the booked hours; personal: hours
-   started), after snacks/add-ons, any QRIS prepayment and points already on it */
-export function billLeft(boxId) {
-  const st = S.billingState[boxId];
-  if (!st || !st.running) return 0;
-  const room = st.mode === 'personal' ? personalAmount(st) : priceFor(st.rate || 50000, Math.max(1, Math.round((st.totalSec || 0) / 3600)));
-  let t = room;
-  chargeList(boxId).forEach((c) => { t += c.qty * c.price; });
-  return Math.max(0, t - (st.prepaid || 0));
-}
-
-/* Use points right in the payment popup (member attached) */
-export async function payRedeem(pts) {
+/* Use a reward right in the payment popup (member attached) */
+export async function payRedeem(rewardId) {
   const p = S.ui.pay;
   const m = p && memberByPhone(p.memberPhone);
-  if (!m || !pts) return;
-  const out = await redeemOnBill(m.id, p.boxId, pts);
+  if (!m || !rewardId) return;
+  const out = await redeemOnBill(m.id, p.boxId, rewardId);
   if (!out || !S.ui.pay) return;
   S.ui.pay.charges = chargeList(p.boxId).slice();
-  S.ui.pay.redeemPts = 0;
   payRefresh();
 }
 export async function payRemoveReward(chargeId, name) {
@@ -340,7 +328,6 @@ export async function payRemoveReward(chargeId, name) {
   S.ui.pay.charges = chargeList(p.boxId).slice();
   payRefresh();
 }
-export function paySetRedeemPts(v) { S.ui.pay.redeemPts = v; notify(); }
 
 export function payMemberClear() {
   if (!S.ui.pay) return;
