@@ -12,7 +12,7 @@ function RewardLines({ id }) {
   if (!lines.length) return null;
   return lines.map((c) => (
     <div key={c.id} className="reward-line" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "10px", color: "var(--purple)", marginTop: "3px" }}>
-      <span style={{ flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{'★ ' + c.name + (c.price ? ' · −' + rupiah(-c.price) : '')}</span>
+      <span style={{ flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{'★ ' + c.name + (c.pts ? ' · ' + c.pts + ' pts' : '') + (c.price ? ' · −' + rupiah(-c.price) : '')}</span>
       <span title="Take off the bill (points go back)" style={{ cursor: "pointer", color: "var(--text-faint)", fontSize: "13px", lineHeight: "1" }} onClick={() => removeRewardLine(id, c.id, c.name)}>×</span>
     </div>
   ));

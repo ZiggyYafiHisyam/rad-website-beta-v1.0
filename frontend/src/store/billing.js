@@ -3,6 +3,7 @@ import { billingFormatClock, billingFormatDuration, priceFor, rupiah, billedHour
 import { liveRoomById, bookingById, addonFree } from './inventory';
 import { docOpen } from './docs';
 import { api, run, once } from './api';
+import { redeemOnBill, memberByPhone } from './members';
 
 /* The eight boxes on the operator dashboard, with the data-name each one carried */
 export const BILLING_BOXES = [
@@ -308,6 +309,38 @@ export function payMemberAttach(phone) {
   S.ui.pay.memberPhone = phone;
   payRefresh();
 }
+
+/* What a running bill comes to so far (fixed: the booked hours; personal: hours
+   started), after snacks/add-ons, any QRIS prepayment and points already on it */
+export function billLeft(boxId) {
+  const st = S.billingState[boxId];
+  if (!st || !st.running) return 0;
+  const room = st.mode === 'personal' ? personalAmount(st) : priceFor(st.rate || 50000, Math.max(1, Math.round((st.totalSec || 0) / 3600)));
+  let t = room;
+  chargeList(boxId).forEach((c) => { t += c.qty * c.price; });
+  return Math.max(0, t - (st.prepaid || 0));
+}
+
+/* Use points right in the payment popup (member attached) */
+export async function payRedeem(pts) {
+  const p = S.ui.pay;
+  const m = p && memberByPhone(p.memberPhone);
+  if (!m || !pts) return;
+  const out = await redeemOnBill(m.id, p.boxId, pts);
+  if (!out || !S.ui.pay) return;
+  S.ui.pay.charges = chargeList(p.boxId).slice();
+  S.ui.pay.redeemPts = 0;
+  payRefresh();
+}
+export async function payRemoveReward(chargeId, name) {
+  const p = S.ui.pay;
+  if (!p || !window.confirm('Take "' + name + '" off this bill? The points go back to the member.')) return;
+  await once('rm-reward-' + chargeId, () => run(() => api('DELETE', '/operator/sessions/' + p.boxId + '/rewards/' + chargeId)));
+  if (!S.ui.pay) return;
+  S.ui.pay.charges = chargeList(p.boxId).slice();
+  payRefresh();
+}
+export function paySetRedeemPts(v) { S.ui.pay.redeemPts = v; notify(); }
 
 export function payMemberClear() {
   if (!S.ui.pay) return;

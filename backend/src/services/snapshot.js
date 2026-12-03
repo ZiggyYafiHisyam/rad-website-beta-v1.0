@@ -178,7 +178,7 @@ export async function publicState(db, pre = null) {
     db.all('SELECT * FROM addons ORDER BY sort,id'),
     db.all('SELECT id,name,cost,value FROM rewards ORDER BY cost,id'),
     db.all("SELECT name FROM users WHERE role='operator' ORDER BY id"),
-    db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')"),
+    db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp','redeem_pts','redeem_rp')"),
     qrisUrl(db),
     onShift(db)
   ]);
@@ -193,6 +193,8 @@ export async function publicState(db, pre = null) {
     HIST_DATES: lastDates(5),
     POINT_BLOCK_PTS: +set.point_block_pts,
     POINT_BLOCK_RP: +set.point_block_rp,
+    REDEEM_PTS: +set.redeem_pts || 50,
+    REDEEM_RP: +set.redeem_rp || 5000,
     LIVE_ROOMS: rooms.map(room),
     addOns: addons.map(addon),
     rewardCatalog: rewards,

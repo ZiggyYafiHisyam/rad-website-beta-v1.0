@@ -66,9 +66,11 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
   a snack kasbon also corrects stock to the shelf count). Kasbon shows in its own list until marked **Paid back**.
   A month's report (PDF / spreadsheet) only downloads once that month has no open gap, and it ends with the gap
   reconciliation (misinput, kasbon, kasbon still owed).
-- **Redeeming points:** operators press **★ Redeem points** on the dashboard, pick the member and a reward, and either hand
-  it over or put it on a running bill (it takes the reward's value, set by the owner in Edit rewards, off the bill).
-  A reward on a bill can be taken off before payment; the points go back.
+- **Redeeming points:** every 50 points take Rp 5.000 off a running TV / room bill (the owner sets the rate in Edit
+  rewards). Operators redeem in steps of 50 from **★ Redeem points** on the dashboard (member + running bill), or in the
+  payment popup once a member is attached. The points line can be taken off before payment (points go back), and at
+  checkout any 50-point block the bill no longer needs goes back to the member automatically. Points only ever cover
+  what is still to pay (after a QRIS prepayment). The reward catalog is display-only on the customer Member page.
 - **Bookings start on time:** a booking's Start session unlocks at its slot time (17.00 booking → from 17.00).
 - **Shop QRIS everywhere:** the QRIS the owner uploads shows on every counter payment, not just online bookings.
 - **TV / room photos:** Owner → Stock & Rewards → TV & Room rates → Edit; tap a picture to change it.

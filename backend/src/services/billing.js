@@ -2,6 +2,7 @@
    counter snack orders and booking edits. Every export runs in one database
    transaction, so a failed step never leaves half a payment behind. */
 import { sessionElapsed } from './snapshot.js';
+import { fitRewardLines } from './redeem.js';
 import {
   audit, liveTxn, sessionLog, memberAward, roomOrThrow, addonFits, addonFree, addonRelease
 } from './core.js';
@@ -32,7 +33,7 @@ async function nextSeq(db, table, floor) {
 }
 
 async function chargesOf(db, boxId) {
-  return (await db.all('SELECT kind,name,qty,price FROM session_charges WHERE box_id=? ORDER BY id', boxId));
+  return (await db.all('SELECT id,kind,name,qty,price,member_id,pts FROM session_charges WHERE box_id=? ORDER BY id', boxId));
 }
 
 async function assertBillable(db, room) {
@@ -203,8 +204,11 @@ export async function checkout(db, op, boxId, body) {
       note = 'selesai · ' + hours + ' jam penuh';
     }
     const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
-    const charges = await chargesOf(db, boxId);
-    /* reward lines are negative (redeemed points); a bill never goes below zero */
+    /* points lines are negative (redeemed points). They only ever cover what is
+       still to pay (after a QRIS prepayment); unneeded blocks go back first. */
+    const lines = await chargesOf(db, boxId);
+    const subtotal = roomAmt + lines.filter((c) => c.kind !== 'reward').reduce((t, c) => t + c.qty * c.price, 0);
+    const charges = await fitRewardLines(db, lines, Math.max(0, subtotal - Math.min(s.prepaid || 0, subtotal)), room.name);
     const total = Math.max(0, roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0));
     const rewardOff = -charges.filter((c) => c.kind === 'reward').reduce((t, c) => t + c.qty * c.price, 0);
     /* prepaid QRIS (confirmed booking): only the rest is collected now; the
@@ -219,7 +223,8 @@ export async function checkout(db, op, boxId, body) {
     const award = phone ? await memberAward(db, phone, Math.max(0, roomAmt - rewardOff), room.name + ' · ' + hours + ' jam') : null;
 
     const seq = await insertReceipt(db, {
-      room: room.name, cust: s.customer, hours, roomAmt, charges, total: due, method, by: op, note, reason,
+      room: room.name, cust: s.customer, hours, roomAmt, total: due,
+      charges: charges.map((c) => c.kind === 'reward' ? { kind: c.kind, name: c.name + ' (' + c.pts + ' pts)', qty: c.qty, price: c.price } : { kind: c.kind, name: c.name, qty: c.qty, price: c.price }), method, by: op, note, reason,
       prepaid, prepaidRef: s.prepaid_ref,
       memberName: award && award.member.name, memberPhone: award && award.member.phone,
       pts: award ? award.earned : 0, ptsBalance: award ? award.balance : null,

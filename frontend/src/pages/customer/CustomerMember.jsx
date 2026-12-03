@@ -1,4 +1,4 @@
-import { useStore, custPointsCheck, memberHeadroom, custPointsBalance, pointRateLabel, MEMBER_POINT_CAP, notify } from '../../store';
+import { useStore, custPointsCheck, memberHeadroom, custPointsBalance, pointRateLabel, MEMBER_POINT_CAP, notify, redeemValue, rupiah } from '../../store';
 import { Page, Phone, CustomerTabs } from '../../components/Phone';
 
 export default function CustomerMember() {
@@ -50,6 +50,13 @@ export default function CustomerMember() {
               ))}
           </div>
           <div className="section-label">Redeem with your points</div>
+          <div className="card" id="customer-redeem-rule" style={{ padding: "11px 13px", marginBottom: "8px", borderColor: "rgba(167,125,255,0.45)" }}>
+            <div style={{ fontSize: "12.5px" }}>{'Every ' + S.REDEEM_PTS + ' points = ' + rupiah(S.REDEEM_RP) + ' off your TV / room bill'}</div>
+            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "3px" }}>
+              {redeemValue(balance) ? 'Your ' + balance + ' points are worth up to ' + rupiah(redeemValue(balance)) + ' off — ask the operator before you pay.' : 'Ask the operator at the counter before you pay.'}
+            </div>
+          </div>
+          {S.rewardCatalog.length ? <div style={{ fontSize: "10.5px", color: "var(--text-faint)", margin: "4px 0 6px" }}>Rewards</div> : null}
           <div id="customer-reward-rows" style={{ marginBottom: "8px" }}>
             {S.rewardCatalog.map((rw, i) => {
               const affordable = rw.cost <= balance;

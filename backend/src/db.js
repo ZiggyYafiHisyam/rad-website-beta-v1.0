@@ -301,6 +301,8 @@ async function seed(db, { demo = wantDemo() } = {}) {
   const setSetting = (k, v) => db.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', k, String(v));
   await setSetting('point_block_pts', '5');
   await setSetting('point_block_rp', '5000');
+  await setSetting('redeem_pts', '50');
+  await setSetting('redeem_rp', '5000');
   /* float carried into the drawer at the first shift (demo uses the sample numbers) */
   await setSetting('close_seed_cash', demo ? '250000' : (process.env.SEED_OPENING_CASH || '0'));
   await setSetting('close_seed_qris', demo ? '170000' : '0');
@@ -452,6 +454,10 @@ async function prepare(db, { reset = false, demo } = {}) {
     const defaults = { ...RULE_DEFAULTS, drawerFloat: parseInt(oldFloat, 10) || RULE_DEFAULTS.drawerFloat };
     for (const [k, key] of Object.entries(RULE_KEYS)) {
       await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(defaults[k]));
+    }
+    /* points redeem rate (50 pts = Rp 5.000 off a bill) on databases made before it */
+    for (const [key, v] of [['redeem_pts', 50], ['redeem_rp', 5000]]) {
+      await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(v));
     }
     await loadShopRules(t);
     /* Token signing secret: AUTH_SECRET if set, otherwise generated once and

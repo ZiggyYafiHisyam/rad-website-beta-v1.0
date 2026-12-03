@@ -95,6 +95,9 @@ export async function saveRewards(db, body) {
   return db.tx(async (db) => {
     const rp = int(body.rp, 'Rp per block', { min: 1000 });
     const pts = int(body.pts, 'Points per block', { min: 1 });
+    /* redeem rate: every redeemPts points take redeemRp off a bill */
+    const redeemPts = int(body.redeemPts, 'Points per redeem step', { min: 1, max: MEMBER_POINT_CAP, required: false });
+    const redeemRp = int(body.redeemRp, 'Rp off per redeem step', { min: 500, max: 1000000, required: false });
     const out = [];
     arr(body.rows, 'rewards').forEach((rw) => {
       const name = String(rw.name || '').trim();
@@ -107,6 +110,8 @@ export async function saveRewards(db, body) {
     });
     await setSettingValue(db, 'point_block_rp', rp);
     await setSettingValue(db, 'point_block_pts', pts);
+    if (redeemPts) await setSettingValue(db, 'redeem_pts', redeemPts);
+    if (redeemRp) await setSettingValue(db, 'redeem_rp', redeemRp);
     (await db.run('DELETE FROM rewards'));
     for (const r of out) await db.run('INSERT INTO rewards (name,cost,value) VALUES (?,?,?)', r.name, r.cost, r.value);
   });

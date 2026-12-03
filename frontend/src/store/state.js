@@ -102,6 +102,8 @@ export function staffDefaults() {
     bookingRules: { daysAhead: 7, graceMin: 5, openHour: 10, slotCount: 15, lastStartHour: 24, closeMin: 1590, closeLabel: '02.30', dayStartHour: 3, tz: 'Asia/Jakarta' },
     POINT_BLOCK_PTS: 5,
     POINT_BLOCK_RP: 5000,
+    REDEEM_PTS: 50,                  // every 50 points…
+    REDEEM_RP: 5000,                 // …take Rp 5.000 off a running bill
     LIVE_ROOMS: [],
     addOns: [],
     rewardCatalog: [],
