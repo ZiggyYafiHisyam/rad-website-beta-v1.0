@@ -124,6 +124,7 @@ export function staffDefaults() {
     liveCollectedToday: 0,
     ownerFeedbacks: [],
     drawerFloat: 0,                  // owner: starting cash in the drawer per shift
+    kasbon: [],                      // owner: operator debts from shift gaps
     bookingHistory: [],              // owner: booking slips of the last 45 days, any status
     /* operator: what the drawer / QRIS app should hold at the next closing (server) */
     closeExpect: null
@@ -193,6 +194,7 @@ export const S = {
     billing: null,       // start / stop billing
     charge: null,        // add to running session
     pay: null,           // payment at counter (payCtx)
+    redeem: null,        // redeem member points (operator)
     order: null,         // counter snack order
     cpay: null,          // counter order payment (cpayCtx)
     todo: false,

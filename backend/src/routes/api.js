@@ -13,11 +13,12 @@ import * as refunds from '../services/refunds.js';
 import * as closing from '../services/closing.js';
 import * as owner from '../services/owner.js';
 import { summary, receiptsCsv, stats } from '../services/reports.js';
-import { saveQris, removeQris, getQris } from '../services/files.js';
+import { saveQris, removeQris, getQris, saveRoomPhoto, removeRoomPhoto, getRoomPhoto } from '../services/files.js';
 import * as profile from '../services/profile.js';
 import { logVisit } from '../visits.js';
 import { startShift, endShift } from '../services/shift.js';
 import { resetTransactions } from '../services/reset.js';
+import { redeem, removeRewardLine } from '../services/redeem.js';
 import { buildBackup, backupFileName, backupKeyStatus } from '../services/backup.js';
 import { HttpError, oneOf, str } from '../util.js';
 
@@ -98,6 +99,12 @@ export default function api(db) {
     res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
     res.send(f.data);
   });
+  r.get('/room-photo/:id', async (req, res) => {
+    const f = await getRoomPhoto(db, req.params.id);
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('Cache-Control', req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.send(f.data);
+  });
   r.post('/public/feedback', rateLimit(db, 'feedback', 5, 60000), wrap((req, t) => owner.addFeedback(t, req.body.text)));
 
   /* ---------- my profile (any signed-in staff account) ---------- */
@@ -120,6 +127,8 @@ export default function api(db) {
   staff.post('/sessions/:boxId/pause', wrap((req, t) => billing.togglePause(t, op(req), req.params.boxId)));
   staff.post('/sessions/:boxId/charges', wrap((req, t) => billing.addCharges(t, op(req), req.params.boxId, req.body)));
   staff.post('/sessions/:boxId/checkout', wrap((req, t) => billing.checkout(t, op(req), req.params.boxId, req.body)));
+  staff.post('/redeem', wrap((req, t) => redeem(t, op(req), req.body)));
+  staff.delete('/sessions/:boxId/rewards/:id', wrap((req, t) => removeRewardLine(t, op(req), req.params.boxId, req.params.id)));
   staff.post('/counter-orders', wrap((req, t) => billing.counterOrder(t, op(req), req.body)));
   staff.patch('/bookings/:id', wrap((req, t) => billing.editBooking(t, op(req), req.params.id, req.body)));
   staff.post('/bookings/:id/confirm-qris', wrap((req, t) => billing.confirmQris(t, op(req), req.params.id)));
@@ -146,7 +155,10 @@ export default function api(db) {
   own.put('/addons', wrap((req, t) => owner.saveAddons(t, req.body.rows)));
   own.post('/reset-transactions', wrap((req, t) => resetTransactions(t, req.user.id, req.body)));
   own.post('/shifts/:id/resolve', wrap((req, t) => closing.resolveGap(t, req.params.id, req.body)));
+  own.post('/kasbon/:id/paid', wrap((req, t) => closing.kasbonPaid(t, req.params.id, req.body)));
   own.put('/shop-rules', wrap((req, t) => owner.saveShopRules(t, req.body)));
+  own.put('/rooms/:id/photo', wrap((req, t) => saveRoomPhoto(t, req.params.id, req.body)));
+  own.delete('/rooms/:id/photo', wrap((req, t) => removeRoomPhoto(t, req.params.id)));
   own.put('/qris', wrap((req, t) => saveQris(t, req.body)));
   own.delete('/qris', wrap((req, t) => removeQris(t)));
   own.put('/rates', wrap((req, t) => owner.saveRates(t, req.body.rows)));

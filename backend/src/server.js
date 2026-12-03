@@ -61,7 +61,7 @@ export function createApp(db) {
     try { await db.ready(); await loadShopRules(db); next(); } catch (e) { next(e); }
   });
   /* the QRIS and profile-picture uploads carry an image (max 2 MB, ~2.7 MB as base64); everything else is small */
-  app.use(['/api/owner/qris', '/api/me/avatar'], express.json({ limit: '3mb' }));
+  app.use(['/api/owner/qris', '/api/me/avatar', '/api/owner/rooms'], express.json({ limit: '3mb' }));
   app.use('/api', express.json({ limit: '100kb' }), attachUser(db), api(db));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown API route' }));
   app.get('/', (req, res) => res.json({ ok: true, service: 'rad-playstation-api', health: '/api/health' }));

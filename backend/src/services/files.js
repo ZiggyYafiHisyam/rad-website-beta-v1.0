@@ -50,3 +50,18 @@ export function getQris(db) {
 }
 
 export { TYPES };
+
+/* ---------- TV / room photos (owner, from the rate editor) ---------- */
+export async function saveRoomPhoto(db, roomId, body) {
+  const r = await db.get('SELECT id FROM rooms WHERE id=?', String(roomId));
+  if (!r) throw notFound('Unknown room');
+  const v = await saveImage(db, 'room:' + r.id, body && body.image);
+  await db.run('UPDATE rooms SET photo_v=? WHERE id=?', v, r.id);
+}
+export async function removeRoomPhoto(db, roomId) {
+  await db.run('DELETE FROM files WHERE name=?', 'room:' + String(roomId));
+  await db.run('UPDATE rooms SET photo_v=NULL WHERE id=?', String(roomId));
+}
+export function getRoomPhoto(db, roomId) {
+  return getImage(db, 'room:' + String(roomId), 'No photo for this unit');
+}

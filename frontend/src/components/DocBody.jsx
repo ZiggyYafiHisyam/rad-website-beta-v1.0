@@ -42,7 +42,7 @@ export function ReceiptDoc({ rec }) {
       <Line k="Customer" v={rec.cust} kStyle={faint} />
       <Line k={'Main ' + rec.hours + ' jam'} v={rupiah(rec.roomAmt)} kStyle={dim} />
       {rec.charges.map((c, i) => (
-        <Line key={i} k={(c.kind === 'snack' ? 'Snack' : 'Add-on') + ' · ' + c.name + ' ×' + c.qty} v={rupiah(c.qty * c.price)} kStyle={dim} />
+        <Line key={i} k={(c.kind === 'snack' ? 'Snack' : (c.kind === 'reward' ? '★ Reward' : 'Add-on')) + ' · ' + c.name + (c.kind === 'reward' ? '' : ' ×' + c.qty)} v={(c.price < 0 ? '−' : '') + rupiah(Math.abs(c.qty * c.price))} kStyle={dim} />
       ))}
       {rec.prepaid ? (
         <>
@@ -79,7 +79,7 @@ export function CounterReceiptDoc({ rec }) {
         </>
       ) : null}
       {rec.charges.map((c, i) => (
-        <Line key={i} k={(c.kind === 'snack' ? 'Snack' : 'Add-on') + ' · ' + c.name + ' ×' + c.qty} v={rupiah(c.qty * c.price)} kStyle={dim} />
+        <Line key={i} k={(c.kind === 'snack' ? 'Snack' : (c.kind === 'reward' ? '★ Reward' : 'Add-on')) + ' · ' + c.name + (c.kind === 'reward' ? '' : ' ×' + c.qty)} v={(c.price < 0 ? '−' : '') + rupiah(Math.abs(c.qty * c.price))} kStyle={dim} />
       ))}
       <Line total k="Total payment" v={rupiah(rec.total)} vStyle={bigNum} />
       <Line k="Paid by" v={<MethodPill method={rec.method} />} kStyle={faint} />
@@ -125,9 +125,15 @@ export function ShiftDoc({ s }) {
       <Line k="Discrepancy" v={money(s.disc)} vStyle={{ color: s.disc === 0 ? "var(--green)" : "var(--red)" }} />
       {s.refunds ? <Line k="Refunds paid out · owner-approved" v={'-' + rupiah(s.refunds)} kStyle={faint} vStyle={{ color: "var(--red)" }} /> : null}
       <Line total k="Taken this shift" v={rupiah(s.total)} vStyle={bigNum} />
-      {s.disc !== 0 && s.resolved !== undefined ? (
-        <div style={{ fontSize: "10.5px", marginTop: "6px", color: s.resolved ? "var(--green)" : "var(--amber)" }}>
-          {s.resolved ? 'Gap resolved by ' + s.resolvedBy + (s.resolvedAt ? ' · ' + s.resolvedAt : '') + ' — ' + s.resolvedNote : 'Gap not resolved yet — the owner settles it under Transactions.'}
+      {s.cashStatus && s.cashStatus !== 'ok' ? (
+        <div style={{ fontSize: "10.5px", marginTop: "6px", color: s.cashStatus === 'open' ? "var(--amber)" : "var(--green)" }}>
+          {s.cashStatus === 'open' ? 'Cash gap not settled yet — the owner settles it under Transactions → Shift gaps.'
+            : 'Cash gap settled as ' + s.cashStatus + (s.cashNote ? ' — ' + s.cashNote : '')}
+        </div>
+      ) : null}
+      {s.snackStatus && s.snackStatus !== 'ok' ? (
+        <div style={{ fontSize: "10.5px", marginTop: "4px", color: s.snackStatus === 'open' ? "var(--amber)" : "var(--green)" }}>
+          {s.snackStatus === 'open' ? 'Snack gap not settled yet.' : 'Snack gap settled as ' + s.snackStatus + (s.snackNote ? ' — ' + s.snackNote : '')}
         </div>
       ) : null}
       <div style={{ ...groupHead, margin: "14px 0 2px" }}>Snack count</div>
@@ -162,7 +168,7 @@ export function SessionDoc({ d }) {
         <>
           <div style={{ ...groupHead, marginTop: "12px" }}>On the bill now</div>
           {d.charges.map((c, i) => (
-            <Line key={i} k={(c.kind === 'snack' ? 'Snack' : 'Add-on') + ' · ' + c.name + ' ×' + c.qty} v={rupiah(c.qty * c.price)} kStyle={dim} />
+            <Line key={i} k={(c.kind === 'snack' ? 'Snack' : (c.kind === 'reward' ? '★ Reward' : 'Add-on')) + ' · ' + c.name + (c.kind === 'reward' ? '' : ' ×' + c.qty)} v={(c.price < 0 ? '−' : '') + rupiah(Math.abs(c.qty * c.price))} kStyle={dim} />
           ))}
         </>
       ) : <div style={{ fontSize: "11.5px", color: "var(--text-faint)", marginTop: "12px" }}>No snacks or add-ons charged to this session yet.</div>}

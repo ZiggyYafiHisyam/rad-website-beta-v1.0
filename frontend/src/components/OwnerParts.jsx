@@ -9,7 +9,7 @@ import {
   refundPending, refundDecideOpen, refundById, refundForReceipt, docOpen,
   ownerOpenAudit, rptPickDate, ownerPinFeedback, histPickDate,
   ownerOpenMemberEditor, ownerApproveRequest, ownerOpenReject, membersFiltered, memberHeadroom,
-  ownerOpenSnackEditor, lowSnacks, ownerResolveGap
+  ownerOpenSnackEditor, lowSnacks, ownerSettleGap, ownerKasbonPaid
 } from '../store';
 
 /* ---------- Live floor (ownerLiveTick) ---------- */
@@ -515,29 +515,102 @@ export function shiftsOn(S) {
   return (S.ownerShifts || []).filter((s) => (s.date || HIST_DATES[0]) === S.histDate);
 }
 
+const GAP_PILL = { ok: ['available', 'OK'], open: ['inuse', 'Open'], misinput: ['owner', 'Misinput'], kasbon: ['booked', 'Kasbon'] };
+const gapOpen = (s) => s.cashStatus === 'open' || s.snackStatus === 'open';
+const signed = (n) => (n < 0 ? '−' : '+') + rupiah(Math.abs(n));
+
 export function ShiftList() {
   const S = useStore();
   const shifts = shiftsOn(S);
   if (!shifts.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "6px 0" }}>No shift closed on this date.</div>;
   return shifts.map((s) => {
-    const clean = s.disc === 0 && !s.snackGaps.length;
-    const open = s.disc !== 0 && !s.resolved;
-    const pill = s.disc === 0 ? (s.snackGaps.length ? ['booked', 'Snack gap'] : ['available', 'Clean'])
-      : (s.resolved ? ['available', 'Gap resolved'] : ['inuse', 'Gap ' + (s.disc < 0 ? '−' : '+') + rupiah(Math.abs(s.disc))]);
+    const clean = s.cashStatus === 'ok' && s.snackStatus === 'ok';
+    const pill = clean ? GAP_PILL.ok : (gapOpen(s) ? ['inuse', 'Gap open'] : ['available', 'Gaps settled']);
     return (
       <div key={s.id} className="card shift-row" style={{ padding: "11px 12px", marginBottom: "6px", cursor: "pointer" }} onClick={() => docOpen('Shift summary · ' + s.by, { kind:'shift', s:s }, s.at)}>
         <div className="row" style={{ alignItems: "flex-start" }}>
           <span><span style={{ fontSize: "12.5px" }}>{s.by}’s shift</span>
-            <span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)", marginTop: "3px" }}>{s.at} · {rupiah(s.total)} taken</span>
-            {s.resolved && s.disc !== 0 ? <span style={{ display: "block", fontSize: "10px", color: "var(--green)", marginTop: "3px" }}>{'✓ ' + s.resolvedNote}</span> : null}</span>
-          <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "5px" }}>
-            <span className={'pill ' + pill[0]} style={{ fontSize: "9.5px" }}>{clean ? 'Clean' : pill[1]}</span>
-            {open ? <span className="btn sm ghost resolve-gap" style={{ fontSize: "10px", padding: "3px 9px" }} onClick={(e) => { e.stopPropagation(); ownerResolveGap(s); }}>Resolve</span> : null}
-          </span>
+            <span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)", marginTop: "3px" }}>{s.at} · {rupiah(s.total)} taken</span></span>
+          <span className={'pill ' + pill[0]} style={{ fontSize: "9.5px" }}>{clean ? 'Clean' : pill[1]}</span>
         </div>
       </div>
     );
   });
+}
+
+/* One gap (cash/QRIS or snacks) of a closing, with its settle buttons */
+function GapLine({ s, part }) {
+  const status = part === 'cash' ? s.cashStatus : s.snackStatus;
+  if (status === 'ok') return null;
+  const gap = part === 'cash' ? s.disc : s.snackGapValue;
+  const note = part === 'cash' ? s.cashNote : s.snackNote;
+  const [cls, label] = GAP_PILL[status] || GAP_PILL.open;
+  return (
+    <div className={'gap-line gap-' + part} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "7px 0", borderTop: "1px dashed var(--border)", flexWrap: "wrap" }}>
+      <span style={{ flex: "1", minWidth: "150px", fontSize: "11.5px" }}>
+        {part === 'cash' ? 'Cash / QRIS ' : 'Snacks '}<b style={{ color: gap < 0 ? "var(--red)" : "var(--amber)" }}>{signed(gap)}</b>
+        {part === 'snack' && s.snackGaps.length ? <span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{s.snackGaps.map((g) => g.name + ' ' + (g.gap > 0 ? '+' : '') + g.gap).join(' · ')}</span> : null}
+        {note ? <span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{'“' + note + '”'}</span> : null}
+      </span>
+      {status === 'open' ? (
+        <span style={{ display: "flex", gap: "6px" }}>
+          <span className="btn sm ghost settle-misinput" style={{ fontSize: "10px", padding: "4px 9px" }} onClick={() => ownerSettleGap(s, part, 'misinput')}>Misinput</span>
+          {gap < 0 ? <span className="btn sm settle-kasbon" style={{ fontSize: "10px", padding: "4px 9px", background: "rgba(255,184,77,0.14)", border: "1px solid rgba(255,184,77,0.6)", color: "var(--amber)" }} onClick={() => ownerSettleGap(s, part, 'kasbon')}>Add to kasbon</span> : null}
+        </span>
+      ) : <span className={'pill ' + cls} style={{ fontSize: "9.5px" }}>{label}</span>}
+    </div>
+  );
+}
+
+/* Owner → Transactions → Shift gaps: every closing with a cash or snack gap,
+   open ones first; each gap is settled as misinput or kasbon. The monthly
+   report can only be downloaded once a month has no open gap. */
+export function ShiftGaps() {
+  const S = useStore();
+  const all = (S.ownerShifts || []).filter((s) => s.cashStatus !== 'ok' || s.snackStatus !== 'ok');
+  const open = all.filter(gapOpen), settled = all.filter((s) => !gapOpen(s));
+  if (!all.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "6px 0" }}>No gaps — every closing matched.</div>;
+  const card = (s) => (
+    <div key={s.id} className={'card shift-gap' + (gapOpen(s) ? ' open' : '')} style={{ padding: "10px 12px", marginBottom: "6px", borderColor: gapOpen(s) ? "rgba(255,92,92,0.45)" : undefined }}>
+      <div className="row">
+        <span style={{ fontSize: "12.5px", fontWeight: "600" }}>{s.by}</span>
+        <span style={{ fontSize: "10.5px", color: "var(--text-faint)" }}>{s.at}</span>
+      </div>
+      <GapLine s={s} part="cash" />
+      <GapLine s={s} part="snack" />
+    </div>
+  );
+  return (
+    <div id="owner-shift-gaps">
+      {open.length ? <div style={{ fontSize: "10.5px", color: "var(--red)", marginBottom: "8px" }}>{open.length + ' open — settle them before downloading that month’s report.'}</div> : null}
+      {open.map(card)}
+      {settled.length ? <div className="section-label" style={{ margin: "12px 0 6px" }}>Settled</div> : null}
+      {settled.map(card)}
+    </div>
+  );
+}
+
+/* Kasbon: what operators still owe from shift gaps, and what they paid back */
+export function KasbonList() {
+  const S = useStore();
+  const list = S.kasbon || [];
+  const owed = list.filter((k) => !k.paid).reduce((t, k) => t + k.amount, 0);
+  if (!list.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "6px 0" }}>Nobody owes anything.</div>;
+  return (
+    <div id="owner-kasbon">
+      <div style={{ fontSize: "11px", color: owed ? "var(--amber)" : "var(--green)", marginBottom: "8px" }}>{owed ? rupiah(owed) + ' still owed' : 'All paid back'}</div>
+      {list.map((k) => (
+        <div key={k.id} className="card kasbon-row" style={{ display: "flex", alignItems: "center", gap: "8px", padding: "9px 12px", marginBottom: "5px" }}>
+          <span style={{ flex: "1", minWidth: "0" }}>
+            <span style={{ fontSize: "12.5px" }}>{k.operator + ' · ' + rupiah(k.amount)}</span>
+            <span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{(k.kind === 'cash' ? 'Cash' : 'Snack') + ' gap · ' + k.shift + ' · ' + k.at + (k.note ? ' · ' + k.note : '')}</span>
+          </span>
+          {k.paid ? <span className="pill available" style={{ fontSize: "9.5px" }}>{'Paid · ' + k.paidAt}</span>
+            : <span className="btn sm ghost kasbon-paid" style={{ fontSize: "10px", padding: "4px 9px" }} onClick={() => ownerKasbonPaid(k)}>Paid back</span>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /* History header counts */

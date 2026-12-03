@@ -61,6 +61,17 @@ run `DATABASE_URL=<neon url> npm --prefix backend run seed:reset` from your comp
 - **Closing (selisih):** expected cash = starting cash + cash taken since the previous closing − cash refunds; expected QRIS
   = QRIS taken since the previous closing − QRIS refunds. Two shifts in one day never count the same money twice.
   A gap is shown to the owner under Transactions, who marks it **resolved** with a note.
+- **Shift gaps (selisih) & kasbon:** every cash or snack gap of a closing is settled by the owner under Transactions →
+  **Shift gaps** as *Misinput* (counting/typing error, nothing owed) or *Add to kasbon* (a shortage the operator pays back;
+  a snack kasbon also corrects stock to the shelf count). Kasbon shows in its own list until marked **Paid back**.
+  A month's report (PDF / spreadsheet) only downloads once that month has no open gap, and it ends with the gap
+  reconciliation (misinput, kasbon, kasbon still owed).
+- **Redeeming points:** operators press **★ Redeem points** on the dashboard, pick the member and a reward, and either hand
+  it over or put it on a running bill (it takes the reward's value, set by the owner in Edit rewards, off the bill).
+  A reward on a bill can be taken off before payment; the points go back.
+- **Bookings start on time:** a booking's Start session unlocks at its slot time (17.00 booking → from 17.00).
+- **Shop QRIS everywhere:** the QRIS the owner uploads shows on every counter payment, not just online bookings.
+- **TV / room photos:** Owner → Stock & Rewards → TV & Room rates → Edit; tap a picture to change it.
 - **Prepaid QRIS:** confirming a QRIS booking records the money right then (it counts in that shift's QRIS). At checkout
   only what's left (extra time, snacks, add-ons) is collected; a fully prepaid bill needs no payment.
 

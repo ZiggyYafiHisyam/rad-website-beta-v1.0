@@ -1,6 +1,6 @@
 /* Owner → Settings → "Reset transactions" (prototype testing): wipes every
    transaction and starts the numbering again, keeping the shop's setup.
-     wiped   bookings, running sessions, receipts, refunds, shift closings,
+     wiped   bookings, running sessions, receipts, refunds, shift closings, kasbon,
              audit log, live feed, notices, member points + point history,
              rate-limit counters
      kept    accounts, rooms & rates, snacks (and their stock counts), add-ons,
@@ -11,7 +11,7 @@ import { verifyPassword } from '../auth.js';
 import { setSettingValue } from '../db.js';
 import { bad } from '../util.js';
 
-const WIPE = ['session_charges', 'session_log', 'sessions', 'bookings', 'receipts', 'refunds', 'shifts',
+const WIPE = ['session_charges', 'session_log', 'sessions', 'bookings', 'receipts', 'refunds', 'shifts', 'kasbon',
   'audit_log', 'live_txns', 'notices', 'member_ledger', 'rate_hits'];
 
 export async function resetTransactions(db, ownerId, body) {

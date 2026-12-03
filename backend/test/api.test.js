@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from './helpers.js';
 
-let call, login, stop, base;
-test.before(async () => { ({ call, login, stop, base } = await startServer()); });
+let call, login, stop, base, db;
+test.before(async () => { ({ call, login, stop, base, db } = await startServer()); });
 test.after(() => stop());
 
 test('public state hides staff data', async () => {
@@ -92,6 +92,13 @@ test('customer booking: validation, slot blocking, future dates, start from book
   st = (await call('GET', '/state', undefined, op)).json.state;
   const bk = st.todayBookings.find((b) => b.code === t.json.data.code);
   assert.ok(bk);
+  /* a booking only starts at its slot time */
+  if (bk.startsAt > Date.now()) {
+    const early = await call('POST', '/operator/sessions/from-booking', { bookingId: bk.dbId }, op);
+    assert.equal(early.status, 409);
+    assert.match(early.json.error, /can be started from then/);
+  }
+  await db.run('UPDATE bookings SET slot_ts=? WHERE id=?', Date.now() - 60000, bk.dbId);   // pretend it is time
   /* QRIS: locked until an operator confirms the money arrived */
   assert.equal(bk.paid, false);
   const locked = await call('POST', '/operator/sessions/from-booking', { bookingId: bk.dbId }, op);

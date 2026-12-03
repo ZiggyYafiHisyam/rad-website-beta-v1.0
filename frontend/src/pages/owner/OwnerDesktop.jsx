@@ -10,7 +10,7 @@ import {
   liveFloor, liveClock, LiveRoomCards, TxnFeed, StatAttention, StatChart, StatUnitRows, statTexts,
   MonthMenuOptions, RangeMenuOptions, ExportMenuOptions, RptMenuOptions, HistMenuOptions,
   RefundWaitingList, AuditLogRows, auditCountText, rptDateLabel, FeedbackRows, feedbackCountText,
-  ReceiptList, RefundSettledList, ShiftList, historyCounts, OperatorList, RequestList, MemberList,
+  ReceiptList, RefundSettledList, ShiftList, ShiftGaps, KasbonList, historyCounts, OperatorList, RequestList, MemberList,
   StockAlert, OwnerSnackRows, RateRows, RewardRows, addonFreePill, PerfDayCard, PerfHourCard, PerfOccCard,
   ShiftGapRows, perfTexts
 } from '../../components/OwnerParts';
@@ -55,6 +55,8 @@ export default function OwnerDesktop() {
   const S = useStore();
   useOwnerStats();
   const section = S.ownerDeskCurrent;
+  /* a different section opens at its top, not where the last one was scrolled to */
+  useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [section]);
   const mainRef = useRef(null);
   const [menu, setMenu] = useState(null);
   const toggle = (m) => setMenu(menu === m ? null : m);
@@ -655,6 +657,25 @@ export default function OwnerDesktop() {
                   <div className="od-cardbody od-scroll">
                     <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "12px" }}>Cash, QRIS and snack gaps per operator</div>
                     <div data-mirror="owner-shift-list"><ShiftList /></div>
+                  </div>
+                </div>
+              </div>
+              <div className="od-grid od-2" style={{ marginTop: "16px" }}>
+                <div className="od-card">
+                  <div className="od-cardhead">
+                    <span className="h">Shift gaps</span>
+                    <span className="pill inuse" style={{ fontSize: "9.5px" }}>{(S.ownerShifts || []).filter((s) => s.cashStatus === 'open' || s.snackStatus === 'open').length + ' open'}</span>
+                  </div>
+                  <div className="od-cardbody od-scroll">
+                    <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "12px" }}>Every cash or snack gap, any date — settle each as a misinput or add it to the operator’s kasbon. A month’s report downloads once it has no open gap.</div>
+                    <ShiftGaps />
+                  </div>
+                </div>
+                <div className="od-card">
+                  <div className="od-cardhead"><span className="h">Kasbon</span></div>
+                  <div className="od-cardbody od-scroll">
+                    <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "12px" }}>What operators owe from shift gaps</div>
+                    <KasbonList />
                   </div>
                 </div>
               </div>

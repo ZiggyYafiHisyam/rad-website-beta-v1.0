@@ -101,12 +101,14 @@ export async function saveRewards(db, body) {
       if (!name) return;
       const cost = int(rw.cost, 'Point cost for "' + name + '"', { min: 0 });
       if (cost > MEMBER_POINT_CAP) throw bad('"' + name + '" costs more than the ' + MEMBER_POINT_CAP + '-point cap.');
-      out.push({ name: name.slice(0, 120), cost });
+      /* value: what the reward is worth on a bill (Rp) — 0 for merch / non-money rewards */
+      const value = int(rw.value, 'Value of "' + name + '"', { min: 0, max: 10000000, required: false }) || 0;
+      out.push({ name: name.slice(0, 120), cost, value });
     });
     await setSettingValue(db, 'point_block_rp', rp);
     await setSettingValue(db, 'point_block_pts', pts);
     (await db.run('DELETE FROM rewards'));
-    for (const r of out) await db.run('INSERT INTO rewards (name,cost) VALUES (?,?)', r.name, r.cost);
+    for (const r of out) await db.run('INSERT INTO rewards (name,cost,value) VALUES (?,?,?)', r.name, r.cost, r.value);
   });
 }
 

@@ -2,7 +2,7 @@
    People page and as the Settings panel of the desktop console, so the two
    views share one implementation. (Name / picture / password: Profile.jsx) */
 import { useRef, useState } from 'react';
-import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api, getToken, ownerSaveShopRules, rupiah } from '../store';
+import { useStore, ownerUploadQris, ownerRemoveQris, QRIS_MERCHANT, api, getToken, ownerSaveShopRules, rupiah, moneyInput } from '../store';
 
 const hint = { fontSize: "10.5px", color: "var(--text-faint)", lineHeight: "1.5" };
 const msgStyle = (err) => ({ fontSize: "11px", marginTop: "9px", color: err ? "var(--red)" : "var(--green)" });
@@ -191,7 +191,7 @@ export function ShopRules() {
         </div>
         <div style={{ gridColumn: "1 / -1" }}>
           <label>Starting cash in the drawer, every shift</label>
-          <input id="rules-float" type="text" inputMode="numeric" value={f.drawerFloat} onChange={(e) => set('drawerFloat', e.target.value)} />
+          <input id="rules-float" type="text" inputMode="numeric" value={moneyInput(f.drawerFloat)} onChange={(e) => set('drawerFloat', moneyInput(e.target.value))} />
           <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "4px" }}>
             {'Now ' + rupiah(parseInt(String(f.drawerFloat).replace(/[^0-9]/g, ''), 10) || 0) + '. Added to the cash the operator should count at closing.'}
           </div>

@@ -175,9 +175,13 @@ export function bookingStart(id) {
   if (!b) return;
   if (S.billingState[b.boxId] && S.billingState[b.boxId].running) { alert(b.room + ' already has a session running.'); return; }
   if (S.roomMaintenance[b.boxId]) { alert(b.room + ' is set to maintenance — change it on the Inventory page first.'); return; }
+  if (bookingNotYet(b)) { alert('This booking starts at ' + b.time.replace(':', '.') + ' — Start session unlocks then.'); return; }
   if (b.method === 'QRIS' && !b.paid) { alert('Confirm the QRIS payment first — check the merchant app for ' + rupiah(b.total) + ', then press "Confirm QRIS".'); return; }
   return once('bk-' + id, () => run(() => api('POST', '/operator/sessions/from-booking', { bookingId: b.dbId })));
 }
+
+/* A booking can only be started from its slot time (server checks too) */
+export function bookingNotYet(b) { return !!(b && b.startsAt && Date.now() < b.startsAt); }
 
 /* QRIS bookings: the operator checks the merchant app before the session can start */
 export function bookingNeedsQris(b) { return !!b && b.method === 'QRIS' && !b.paid; }
@@ -245,8 +249,8 @@ export function payTotal() {
   const payCtx = S.ui.pay;
   if (!payCtx) return 0;
   let t = payCtx.roomAmt;
-  payCtx.charges.forEach((c) => { t += c.qty * c.price; });
-  return t;
+  payCtx.charges.forEach((c) => { t += c.qty * c.price; });   // reward lines are negative
+  return Math.max(0, t);
 }
 
 /* What is still to collect: the bill minus a confirmed QRIS prepayment

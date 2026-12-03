@@ -2,10 +2,11 @@ import { useStore, custFilter, openRoom, rupiah, custRateFor, SHOP_WA_URL, SHOP_
 import { Page, Phone, CustomerTabs } from '../../components/Phone';
 import { OnShiftCustomer } from '../../components/OnShift';
 import { IMG } from '../../assets/images';
+import { roomPhotoSrc } from '../../components/roomPhoto';
 
 /* Card photo per unit; any unit the owner adds later falls back by type */
-const PHOTO = { 'billing-private': 'private-room.jpg', 'billing-vip': 'vip-room.jpg', 'billing-lounge': 'lounge-room.jpg' };
-const photoFor = (r) => IMG[PHOTO[r.id] || (r.type === 'room' ? 'lounge-room.jpg' : 'tv.png')];
+/* the owner's photo for the unit, else the built-in picture */
+const photoFor = (r) => roomPhotoSrc(r);
 
 const PILL = {
   available: { cls: 'available', text: 'Available' },

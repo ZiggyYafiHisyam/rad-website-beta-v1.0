@@ -1,6 +1,8 @@
 /* Every popup from the prototype. They lived at the end of <body> and were
    toggled with display:none / flex; here each renders while its entry in
    S.ui is set, so any page (and any store action) can open it. */
+import { useState, useRef, useEffect } from 'react';
+import { roomPhotoSrc } from './roomPhoto';
 import {
   useStore, notify, rupiah, priceFor, statMonthByIdx, ADDON_SCOPES, MEMBER_POINT_CAP,
   orderClose, coStep, orderToPayment, ownerTodoClose, ownerTodoDone, pinnedFeedbacks,
@@ -18,7 +20,7 @@ import {
   ownerCloseRewardEditor, ownerEditorAddReward, ownerEditorRemoveReward, ownerSaveRewards,
   chargeClose, chargeStep, chargeConfirm, chargeFits, addonFree,
   payCancel, paySelect, payConfirm, payTotal, payMemberSearchSet, payMemberHits, payMemberAttach, payMemberClear,
-  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift, payDue
+  memberByPhone, memberHeadroom, pointsFor, pointRateLabel, docClose, endShift, payDue, QRIS_MERCHANT, redeemClose, redeemSet, redeemHits, redeemConfirm, ownerUploadRoomPhoto, ownerRemoveRoomPhoto, moneyInput
 } from '../store';
 import DocBody, { RefundDoc } from './DocBody';
 
@@ -44,21 +46,31 @@ function Stepper({ qty, max, onStep }) {
 }
 
 /* QRIS panel shown next to a payment popup */
+/* The shop's QRIS (uploaded by the owner) for every counter payment: timer
+   bills, stopwatch, counter and custom orders. Placeholder until one is uploaded. */
 function QrisPanel({ total, reference }) {
+  const S = useStore();
   return (
     <>
-      <div className="section-label" style={{ margin: "0 0 4px" }}>QRIS · GoPay Merchant</div>
-      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>Show this screen to the customer.</div>
-      <div className="qr-box" style={{ width: "170px", height: "170px", margin: "0 auto 14px" }}>
-        <svg width="84" height="84" viewBox="0 0 24 24" fill="none" stroke="#5FB2FF" strokeWidth="1.4">
-          <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
-          <rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM19 14h2M14 19h3M19 18v3h2" />
-        </svg>
-      </div>
+      <div className="section-label" style={{ margin: "0 0 4px" }}>QRIS · {QRIS_MERCHANT}</div>
+      <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>Show this screen to the customer — they scan it and pay the exact amount.</div>
+      {S.qrisImage ? (
+        <div id="counter-qris" style={{ background: "#fff", borderRadius: "12px", padding: "10px", width: "200px", margin: "0 auto 14px" }}>
+          <img src={S.qrisImage} alt={'QRIS ' + QRIS_MERCHANT} style={{ width: "180px", height: "180px", objectFit: "contain", display: "block" }} />
+        </div>
+      ) : (
+        <div className="qr-box" style={{ width: "170px", height: "170px", margin: "0 auto 14px", flexDirection: "column", gap: "8px" }}>
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#5FB2FF" strokeWidth="1.4">
+            <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM19 14h2M14 19h3M19 18v3h2" />
+          </svg>
+          <span style={{ fontSize: "10px", color: "var(--text-faint)", padding: "0 10px", textAlign: "center" }}>No QRIS uploaded yet — the owner adds it in Settings</span>
+        </div>
+      )}
       <div style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "24px", lineHeight: "1" }}>{rupiah(total)}</div>
       <div style={{ fontSize: "10.5px", color: "var(--text-faint)", margin: "6px 0 14px" }}>RAD PLAYSTATION · {reference}</div>
       <span className="pill booked" style={{ fontSize: "9.5px" }}>Waiting for payment</span>
-      <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "14px", lineHeight: "1.5" }}>Only press “Mark as paid” after the amount shows up on the GoPay merchant app.</div>
+      <div style={{ fontSize: "10px", color: "var(--text-faint)", marginTop: "14px", lineHeight: "1.5" }}>Only press “Mark as paid” after the amount shows up in the QRIS merchant app.</div>
     </>
   );
 }
@@ -473,6 +485,37 @@ function RejectModal() {
   );
 }
 
+/* Photo of one unit inside the rate editor: tap to upload, × to go back to the built-in one */
+function RoomPhotoCell({ id }) {
+  const S = useStore();
+  const room = S.LIVE_ROOMS.find((x) => x.id === id);
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  async function pick(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    const err = await ownerUploadRoomPhoto(id, f);
+    setBusy(false);
+    if (err) alert(err);
+  }
+  async function remove(e) {
+    e.stopPropagation();
+    if (!window.confirm('Use the built-in picture for ' + (room ? room.name : id) + ' again?')) return;
+    const err = await ownerRemoveRoomPhoto(id);
+    if (err) alert(err);
+  }
+  return (
+    <span style={{ position: "relative", width: "54px", height: "40px" }}>
+      <input ref={ref} type="file" className="room-photo-file" data-room={id} accept="image/png,image/jpeg,image/webp" onChange={pick} style={{ display: "none" }} />
+      <img src={roomPhotoSrc(room)} alt="" title="Change photo" onClick={() => !busy && ref.current.click()}
+        style={{ width: "54px", height: "40px", objectFit: "cover", borderRadius: "7px", border: "1px solid " + (room && room.photo ? "var(--blue)" : "var(--border)"), cursor: "pointer", opacity: busy ? 0.4 : 1, display: "block" }} />
+      {room && room.photo ? <span title="Remove photo" onClick={remove} style={{ position: "absolute", top: "-6px", right: "-6px", width: "16px", height: "16px", borderRadius: "50%", background: "var(--red)", color: "#fff", fontSize: "11px", lineHeight: "16px", textAlign: "center", cursor: "pointer" }}>×</span> : null}
+    </span>
+  );
+}
+
 /* ============ MODAL: EDIT TV / ROOM RATES ============ */
 function RateModal() {
   const S = useStore();
@@ -482,11 +525,13 @@ function RateModal() {
     <div id="rate-modal" style={overlay('0.65', "70", "20px")}>
       <div style={{ width: "430px", maxHeight: "86vh", overflowY: "auto", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: "14px", padding: "20px" }}>
         <div className="row" style={{ marginBottom: "4px" }}>
-          <div className="h-title" style={{ fontSize: "15px" }}>Edit TV & Room rates</div>
+          <div className="h-title" style={{ fontSize: "15px" }}>Edit TV & Room rates and photos</div>
           <span style={closeX} onClick={ownerCloseRateEditor}>×</span>
         </div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "6px" }}>Tap a picture to change it — customers see it on the home page and the TV page. Photos save straight away.</div>
         <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>One rate per hour, every day. Longer play gets Rp 5.000 off each extra hour (max 2). A running session keeps the rate it started on — the new rate applies to the next booking.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "8px", paddingBottom: "7px", borderBottom: "1px solid var(--border)", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "54px 1.1fr 1fr 0.9fr", gap: "8px", paddingBottom: "7px", borderBottom: "1px solid var(--border)", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+          <span>Photo</span>
           <span>TV / Room</span>
           <span>Per jam</span>
           <span style={{ textAlign: "right" }}>2 jam · 3 jam</span>
@@ -495,9 +540,10 @@ function RateModal() {
           {ed.rows.map((r, i) => {
             const rate = parseInt(String(r.rate).replace(/[^0-9]/g, ''), 10) || 0;
             return (
-              <div key={r.id} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "8px", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+              <div key={r.id} style={{ display: "grid", gridTemplateColumns: "54px 1.1fr 1fr 0.9fr", gap: "8px", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+                <RoomPhotoCell id={r.id} />
                 <span style={{ fontSize: "12.5px" }}>{r.name}</span>
-                <input type="text" inputMode="numeric" value={r.rate} onChange={(e) => { r.rate = e.target.value; notify(); }} />
+                <input type="text" inputMode="numeric" value={moneyInput(r.rate)} onChange={(e) => { r.rate = moneyInput(e.target.value); notify(); }} />
                 <span style={{ textAlign: "right", fontSize: "11px", color: "var(--text-dim)" }}>{rate ? Math.round(priceFor(rate, 2) / 1000) + 'k · ' + Math.round(priceFor(rate, 3) / 1000) + 'k' : '—'}</span>
               </div>
             );
@@ -533,7 +579,7 @@ function RefundModal() {
           {rec.pts ? <div className="doc-line"><span style={{ color: "var(--amber)" }}>Member poin</span><span style={{ color: "var(--amber)" }}>{rec.pts} pts will be pulled back</span></div> : null}
         </div>
         <label>Refund amount</label>
-        <input type="text" id="refund-amount" placeholder="Rp" value={ctx.amount} onChange={(e) => { ctx.amount = e.target.value; notify(); }} />
+        <input type="text" inputMode="numeric" id="refund-amount" placeholder="Rp" value={moneyInput(ctx.amount)} onChange={(e) => { ctx.amount = moneyInput(e.target.value); notify(); }} />
         <div id="refund-amount-hint" style={{ fontSize: "10px", color: "var(--text-faint)", margin: "5px 0 12px" }}>Full refund is {rupiah(rec.total)}. Type a smaller number for a partial refund.</div>
         <label>Reason</label>
         <input type="text" id="refund-reason" placeholder="e.g. PS mati 30 menit, customer minta refund" value={ctx.reason} onChange={(e) => { ctx.reason = e.target.value; notify(); }} />
@@ -642,8 +688,8 @@ function SnackEditorModal() {
             <div key={i} style={{ display: "grid", gridTemplateColumns: "1.3fr 0.5fr 0.8fr 0.8fr 26px", gap: "6px", alignItems: "center", marginBottom: "7px" }}>
               <input type="text" value={s.name} placeholder="Item" onChange={(e) => { s.name = e.target.value; notify(); }} />
               <input type="text" value={s.qty} onChange={(e) => { s.qty = e.target.value; notify(); }} />
-              <input type="text" value={s.cost} onChange={(e) => { s.cost = e.target.value; notify(); }} />
-              <input type="text" value={s.price} onChange={(e) => { s.price = e.target.value; notify(); }} />
+              <input type="text" inputMode="numeric" value={moneyInput(s.cost)} onChange={(e) => { s.cost = moneyInput(e.target.value); notify(); }} />
+              <input type="text" inputMode="numeric" value={moneyInput(s.price)} onChange={(e) => { s.price = moneyInput(e.target.value); notify(); }} />
               <span style={removeX} onClick={() => ownerEditorRemoveSnack(i)}>×</span>
             </div>
           ))}
@@ -668,11 +714,7 @@ function RewardEditorModal() {
           <span style={closeX} onClick={ownerCloseRewardEditor}>×</span>
         </div>
         <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>Members cap at 300 points, so no reward can cost more than 300.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 0.5fr 26px", gap: "6px", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
-          <span>Reward</span>
-          <span>Pts</span>
-          <span />
-        </div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", margin: "-8px 0 12px" }}>Value (Rp) is what the reward takes off a timer bill when an operator redeems it there — leave it empty for merch or items handed over.</div>
         <div className="card" style={{ padding: "11px 13px", marginBottom: "14px" }}>
           <div className="section-label" style={{ margin: "0 0 8px" }}>Earn rate — TV / Room time only</div>
           <div style={{ display: "grid", gridTemplateColumns: "0.7fr auto 1fr", gap: "8px", alignItems: "center" }}>
@@ -684,11 +726,18 @@ function RewardEditorModal() {
           </div>
           <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "7px" }}>Snacks, add-ons and counter orders never earn points.</div>
         </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 0.42fr 0.62fr 26px", gap: "6px", fontSize: "9.5px", color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "6px" }}>
+          <span>Reward</span>
+          <span>Pts</span>
+          <span>Value (Rp)</span>
+          <span />
+        </div>
         <div id="reward-editor-rows">
           {ed.rows.map((rw, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 0.5fr 26px", gap: "6px", alignItems: "center", marginBottom: "7px" }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 0.42fr 0.62fr 26px", gap: "6px", alignItems: "center", marginBottom: "7px" }}>
               <input type="text" value={rw.name} placeholder="Reward" onChange={(e) => { rw.name = e.target.value; notify(); }} />
-              <input type="text" value={rw.cost} placeholder="Pts" onChange={(e) => { rw.cost = e.target.value; notify(); }} />
+              <input type="text" inputMode="numeric" value={rw.cost} placeholder="Pts" onChange={(e) => { rw.cost = e.target.value; notify(); }} />
+              <input type="text" inputMode="numeric" className="reward-value" value={moneyInput(rw.value)} placeholder="—" onChange={(e) => { rw.value = moneyInput(e.target.value); notify(); }} />
               <span style={removeX} onClick={() => ownerEditorRemoveReward(i)}>×</span>
             </div>
           ))}
@@ -812,6 +861,78 @@ function PayMemberBox() {
   );
 }
 
+/* ============ MODAL: REDEEM POINTS (operator) ============ */
+function RedeemModal() {
+  const S = useStore();
+  const r = S.ui.redeem;
+  if (!r) return null;
+  const m = r.memberId ? S.ownerMembers.find((x) => x.id === r.memberId) : null;
+  const hits = m ? [] : redeemHits();
+  const running = S.LIVE_ROOMS.filter((room) => S.billingState[room.id] && S.billingState[room.id].running);
+  const reward = r.rewardId ? S.rewardCatalog.find((x) => x.id === r.rewardId) : null;
+  return (
+    <div id="redeem-modal" className="modal-overlay" style={overlay('0.7', "80", "20px")}>
+      <div className="modal-card" style={{ width: "420px", background: "var(--bg-panel)", border: "1px solid var(--border)", borderRadius: "14px", padding: "20px" }}>
+        <div className="row" style={{ marginBottom: "2px" }}>
+          <div className="h-title" style={{ fontSize: "16px" }}>Redeem points</div>
+          <span style={closeX} onClick={redeemClose}>×</span>
+        </div>
+        <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "14px" }}>Points come off right away. A reward on a bill can be taken off again before payment (points go back).</div>
+        <label>Member</label>
+        {m ? (
+          <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 12px", marginBottom: "12px", borderColor: "rgba(167,125,255,0.45)" }}>
+            <span><span style={{ fontSize: "13px", fontWeight: "600" }}>{m.name}</span><span style={{ display: "block", fontSize: "10.5px", color: "var(--text-faint)" }}>{m.phone}</span></span>
+            <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span className="pill owner" id="redeem-points">{m.points + ' pts'}</span>
+              <span className="btn sm ghost" style={{ fontSize: "10px", padding: "3px 8px" }} onClick={() => { redeemSet('memberId', null); redeemSet('rewardId', null); }}>Change</span>
+            </span>
+          </div>
+        ) : (
+          <>
+            <input type="text" id="redeem-search" placeholder="Search name or phone number" autoComplete="off" value={r.search} onChange={(e) => redeemSet('search', e.target.value)} />
+            <div style={{ marginBottom: "10px" }}>
+              {r.search.trim().length >= 2 && !hits.length ? <div style={{ fontSize: "11.5px", color: "var(--text-faint)", padding: "4px 0" }}>No member matches.</div> : null}
+              {hits.map((h) => (
+                <div key={h.id} className="card redeem-hit" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 11px", marginBottom: "5px", cursor: "pointer" }} onClick={() => redeemSet('memberId', h.id)}>
+                  <span><span style={{ fontSize: "12.5px" }}>{h.name}</span><span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{h.phone}</span></span>
+                  <span className="pill owner" style={{ fontSize: "10px" }}>{h.points} pts</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {m ? (
+          <>
+            <label>Reward</label>
+            <div id="redeem-rewards" style={{ marginBottom: "12px" }}>
+              {!S.rewardCatalog.length ? <div style={{ fontSize: "11.5px", color: "var(--text-faint)" }}>The owner hasn’t added any rewards yet.</div> : null}
+              {S.rewardCatalog.map((rw) => {
+                const can = m.points >= rw.cost, on = r.rewardId === rw.id;
+                return (
+                  <div key={rw.id} className={'card redeem-reward' + (on ? ' selected' : '')} onClick={can ? () => redeemSet('rewardId', rw.id) : undefined}
+                    style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "9px 11px", marginBottom: "5px", cursor: can ? "pointer" : "not-allowed", opacity: can ? 1 : 0.4, borderColor: on ? "var(--purple)" : undefined }}>
+                    <span style={{ fontSize: "12.5px" }}>{rw.name}{rw.value ? <span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{'worth ' + rupiah(rw.value) + ' on a bill'}</span> : null}</span>
+                    <span className="pill owner" style={{ fontSize: "10px" }}>{rw.cost} pts</span>
+                  </div>
+                );
+              })}
+            </div>
+            <label>Apply to</label>
+            <select id="redeem-box" value={r.boxId} onChange={(e) => redeemSet('boxId', e.target.value)}>
+              <option value="">Hand it over now (not on a bill)</option>
+              {running.map((room) => <option key={room.id} value={room.id}>{'Bill of ' + room.name + ' · ' + S.billingState[room.id].customer}</option>)}
+            </select>
+            {reward && r.boxId && !reward.value ? <div style={{ fontSize: "10.5px", color: "var(--amber)", marginTop: "-4px", marginBottom: "8px" }}>This reward has no Rp value, so it won’t change the bill — it’s just recorded on it.</div> : null}
+          </>
+        ) : null}
+        <div className="btn primary" id="redeem-confirm" style={{ marginTop: "6px", opacity: m && reward ? 1 : 0.5 }} onClick={redeemConfirm}>
+          {reward && m ? 'Redeem ' + reward.cost + ' pts' + (r.boxId ? ' onto the bill' : '') : 'Redeem'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ============ MODAL: PAYMENT AT COUNTER ============ */
 function PaymentModal() {
   const S = useStore();
@@ -819,6 +940,7 @@ function PaymentModal() {
   if (!p) return null;
   const snacks = p.charges.filter((c) => c.kind === 'snack');
   const addons = p.charges.filter((c) => c.kind === 'addon');
+  const rewards = p.charges.filter((c) => c.kind === 'reward');
   const total = payTotal();
   const prepaid = Math.min(p.prepaid || 0, total);
   const due = payDue();
@@ -846,6 +968,12 @@ function PaymentModal() {
                   {addons.map((c, i) => <div key={i} className="doc-line"><span style={{ color: "var(--text-dim)" }}>{c.name} ×{c.qty}</span><span>{rupiah(c.qty * c.price)}</span></div>)}
                 </>
               ) : null}
+              {rewards.length ? (
+                <>
+                  <div style={{ ...faintHead, marginTop: "8px" }}>Redeemed points</div>
+                  {rewards.map((c, i) => <div key={i} className="doc-line pay-reward"><span style={{ color: "var(--purple)" }}>{'★ ' + c.name + (c.pts ? ' · ' + c.pts + ' pts' : '')}</span><span style={{ color: "var(--purple)" }}>{c.price ? '−' + rupiah(-c.price) : 'free item'}</span></div>)}
+                </>
+              ) : null}
               {prepaid ? (
                 <>
                   <div className="doc-line"><span style={{ color: "var(--text-dim)" }}>Bill</span><span>{rupiah(total)}</span></div>
@@ -865,7 +993,7 @@ function PaymentModal() {
                 <div className={'btn ghost payment-method-btn' + (p.method === 'QRIS' ? ' selected' : '')} id="pay-btn-qris" onClick={() => paySelect('QRIS')}>QRIS</div>
               </div>
             </>
-          ) : <div id="pay-nothing-due" style={{ fontSize: "11.5px", color: "var(--green)", marginTop: "14px" }}>Fully prepaid by QRIS — nothing to collect.</div>}
+          ) : <div id="pay-nothing-due" style={{ fontSize: "11.5px", color: "var(--green)", marginTop: "14px" }}>{prepaid ? 'Fully prepaid by QRIS — nothing to collect.' : 'Nothing to collect — the redeemed points cover the bill.'}</div>}
           <div className="btn primary" style={{ marginTop: "14px" }} onClick={payConfirm}>{due > 0 ? 'Mark as paid & send receipt' : 'Close the bill & send receipt'}</div>
         </div>
         {p.method === 'QRIS' && due > 0 ? (
@@ -901,6 +1029,14 @@ function DocModal() {
 }
 
 export default function Modals() {
+  /* the page behind an open popup must not scroll (popups scroll on their own) */
+  useEffect(() => {
+    const sync = () => document.documentElement.classList.toggle('modal-open', !!document.querySelector('[id$="-modal"]'));
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(document.body, { childList: true, subtree: true });
+    return () => { obs.disconnect(); document.documentElement.classList.remove('modal-open'); };
+  }, []);
   return (
     <>
       <OrderModal />
@@ -921,6 +1057,7 @@ export default function Modals() {
       <RewardEditorModal />
       <ChargeModal />
       <PaymentModal />
+      <RedeemModal />
       <DocModal />
     </>
   );

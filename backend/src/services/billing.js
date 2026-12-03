@@ -75,6 +75,8 @@ export async function startFromBooking(db, op, bookingId) {
     const b = (await db.get("SELECT * FROM bookings WHERE id=? AND status='pending'", int(bookingId, 'bookingId')));
     if (!b) throw notFound('Booking not found (maybe it was already started or released as a no-show)');
     if (b.date !== todayStr()) throw conflict('This booking is for ' + b.date + ' — it can only be started on that day.');
+    /* a booking starts at its slot time, not before (17.00 booking → from 17.00) */
+    if (b.slot_ts && Date.now() < b.slot_ts) throw conflict('This booking starts at ' + fmtClock(b.slot_ts).replace(':', '.') + ' — it can be started from then.');
     if (b.method === 'QRIS' && !b.paid_ts) throw conflict('Confirm the QRIS payment first: check the merchant app for ' + rupiah(b.total) + ', then press "Confirm QRIS".');
     const room = await roomOrThrow(db, b.box_id);
     await assertBillable(db, room);
@@ -202,7 +204,9 @@ export async function checkout(db, op, boxId, body) {
     }
     const roomAmt = priceFor(s.rate, hours);   // same tiered rule the booking page quotes
     const charges = await chargesOf(db, boxId);
-    const total = roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0);
+    /* reward lines are negative (redeemed points); a bill never goes below zero */
+    const total = Math.max(0, roomAmt + charges.reduce((t, c) => t + c.qty * c.price, 0));
+    const rewardOff = -charges.filter((c) => c.kind === 'reward').reduce((t, c) => t + c.qty * c.price, 0);
     /* prepaid QRIS (confirmed booking): only the rest is collected now; the
        prepaid money was recorded on its own receipt when it was confirmed */
     const prepaid = Math.min(s.prepaid || 0, total);
@@ -211,7 +215,8 @@ export async function checkout(db, op, boxId, body) {
     if (prepaid) note += ' · prepaid ' + rupiah(prepaid) + ' QRIS (' + (s.prepaid_ref || 'booking') + ')';
 
     const phone = body.memberPhone || s.member_phone || null;
-    const award = phone ? await memberAward(db, phone, roomAmt, room.name + ' · ' + hours + ' jam') : null;
+    /* points come from room time actually paid for (not time covered by a redeemed reward) */
+    const award = phone ? await memberAward(db, phone, Math.max(0, roomAmt - rewardOff), room.name + ' · ' + hours + ' jam') : null;
 
     const seq = await insertReceipt(db, {
       room: room.name, cust: s.customer, hours, roomAmt, charges, total: due, method, by: op, note, reason,

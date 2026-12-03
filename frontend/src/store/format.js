@@ -56,3 +56,9 @@ export function statShort(n) {
 export function signedRupiah(n) {
   return (n < 0 ? '-' : (n > 0 ? '+' : '')) + rupiah(Math.abs(n));
 }
+
+/* Money fields: show "200.000" while typing (every parser strips the dots) */
+export function moneyInput(v) {
+  const d = String(v == null ? '' : v).replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
+  return d ? parseInt(d, 10).toLocaleString('id-ID') : '';
+}

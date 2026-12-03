@@ -119,13 +119,23 @@ export async function myChangePassword(current, next, confirm) {
   catch (e) { return e.message; }
 }
 
-/* ---------- selisih: the owner settles a closing's gap with a note ---------- */
-export async function ownerResolveGap(shift) {
-  const note = window.prompt('How was the gap of ' + (shift.disc < 0 ? '−' : '+') + 'Rp ' + Math.abs(shift.disc).toLocaleString('id-ID') +
-    ' (' + shift.by + ', ' + shift.at + ') settled?\nE.g. "Short Rp 5.000 — Qori pays it back" or "Counting mistake, found in the drawer".');
+/* ---------- shift gaps: the owner settles each gap ----------
+   misinput — a counting / typing error (nothing owed)
+   kasbon   — a real shortage the operator pays back (goes on their kasbon list) */
+export async function ownerSettleGap(shift, part, status) {
+  const gap = part === 'cash' ? shift.disc : shift.snackGapValue;
+  const what = (part === 'cash' ? 'cash/QRIS gap ' : 'snack gap ') + (gap < 0 ? '−' : '+') + 'Rp ' + Math.abs(gap).toLocaleString('id-ID');
+  const note = window.prompt(status === 'kasbon'
+    ? 'Put the ' + what + ' on ' + shift.by + '’s kasbon (they pay it back).\nNote (optional), e.g. "pays back Friday":'
+    : 'Mark the ' + what + ' of ' + shift.by + ' as a misinput (counting mistake, nothing owed).\nNote (optional), e.g. "counted twice":', '');
   if (note === null) return;
-  if (!note.trim()) { alert('Write a short note on how it was settled.'); return; }
-  try { await api('POST', '/owner/shifts/' + shift.id + '/resolve', { note: note.trim() }); }
+  try { await api('POST', '/owner/shifts/' + shift.id + '/resolve', { part, status, note: note.trim() }); }
+  catch (e) { alert(e.message); }
+}
+
+export async function ownerKasbonPaid(k) {
+  if (!window.confirm(k.operator + ' paid back Rp ' + k.amount.toLocaleString('id-ID') + '?')) return;
+  try { await api('POST', '/owner/kasbon/' + k.id + '/paid', {}); }
   catch (e) { alert(e.message); }
 }
 
@@ -133,4 +143,17 @@ export async function ownerResolveGap(shift) {
 export async function ownerSaveShopRules(form) {
   try { return { changed: await api('PUT', '/owner/shop-rules', form) }; }
   catch (e) { return { error: e.message }; }
+}
+
+/* ---------- TV / room photos (owner, from the rate editor) ---------- */
+export async function ownerUploadRoomPhoto(roomId, file) {
+  try {
+    const image = await prepareImage(file);
+    await api('PUT', '/owner/rooms/' + encodeURIComponent(roomId) + '/photo', { image });
+    return '';
+  } catch (e) { return e.message; }
+}
+export async function ownerRemoveRoomPhoto(roomId) {
+  try { await api('DELETE', '/owner/rooms/' + encodeURIComponent(roomId) + '/photo'); return ''; }
+  catch (e) { return e.message; }
 }

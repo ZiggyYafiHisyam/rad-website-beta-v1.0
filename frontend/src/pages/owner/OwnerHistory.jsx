@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../../store';
 import { Page, Phone, OwnerTabs, TodoTrigger } from '../../components/Phone';
-import { HistMenuOptions, ReceiptList, RefundSettledList, ShiftList, historyCounts } from '../../components/OwnerParts';
+import { HistMenuOptions, ReceiptList, RefundSettledList, ShiftList, ShiftGaps, KasbonList, historyCounts } from '../../components/OwnerParts';
 
 export default function OwnerHistory() {
   const S = useStore();
@@ -47,7 +47,17 @@ export default function OwnerHistory() {
             </div>
             <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "2px" }}>Closed by the operator on duty — cash, QRIS and snack gaps, so you know whose shift a discrepancy came from.</div>
           </div>
-          <div id="owner-shift-list" style={{ margin: "12px 0 8px" }}><ShiftList /></div>
+          <div id="owner-shift-list" style={{ margin: "12px 0 24px" }}><ShiftList /></div>
+          <div style={{ borderTop: "2px solid var(--red)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Shift gaps</div>
+            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "2px" }}>Every cash or snack gap, any date. Settle each as a misinput (counting mistake) or add it to the operator’s kasbon.</div>
+          </div>
+          <div style={{ margin: "12px 0 24px" }}><ShiftGaps /></div>
+          <div style={{ borderTop: "2px solid var(--amber)", paddingTop: "12px", marginBottom: "6px" }}>
+            <div className="h-title" style={{ fontSize: "15px" }}>Kasbon</div>
+            <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginTop: "2px" }}>What operators owe from shift gaps. Mark it when they pay back.</div>
+          </div>
+          <div style={{ margin: "12px 0 8px" }}><KasbonList /></div>
         </div>
         <OwnerTabs active="history" />
       </Phone>

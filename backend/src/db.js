@@ -189,11 +189,41 @@ DO $$ BEGIN
     ALTER TABLE shifts ADD COLUMN resolved_by TEXT;
     ALTER TABLE shifts ADD COLUMN resolved_note TEXT;
   END IF;
+  /* point redemption: a reward's money value, and who/how many points sit on a bill line */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='rewards' AND column_name='value') THEN
+    ALTER TABLE rewards ADD COLUMN value INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE session_charges ADD COLUMN member_id INTEGER;
+    ALTER TABLE session_charges ADD COLUMN pts INTEGER;
+  END IF;
+  /* TV / room photo set by the owner (the image is in files as room:<id>) */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='rooms' AND column_name='photo_v') THEN
+    ALTER TABLE rooms ADD COLUMN photo_v BIGINT;
+  END IF;
+  /* shift gaps: the cash gap and the snack gap are each settled as
+     ok (none) · open · misinput (counting error) · kasbon (operator owes it) */
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='shifts' AND column_name='cash_status') THEN
+    ALTER TABLE shifts ADD COLUMN cash_status TEXT;
+    ALTER TABLE shifts ADD COLUMN cash_note TEXT;
+    ALTER TABLE shifts ADD COLUMN cash_ts BIGINT;
+    ALTER TABLE shifts ADD COLUMN snack_status TEXT;
+    ALTER TABLE shifts ADD COLUMN snack_note TEXT;
+    ALTER TABLE shifts ADD COLUMN snack_ts BIGINT;
+    UPDATE shifts SET cash_status = CASE WHEN disc = 0 THEN 'ok' WHEN resolved_ts IS NOT NULL THEN 'misinput' ELSE 'open' END,
+      cash_note = CASE WHEN disc <> 0 AND resolved_ts IS NOT NULL THEN resolved_note END, cash_ts = resolved_ts;
+    UPDATE shifts SET snack_status = CASE WHEN snack_gap_value = 0 AND snack_gaps IN ('[]', '') THEN 'ok' ELSE 'open' END;
+  END IF;
 END $$;
 
 /* Uploaded images (the shop's QRIS, profile pictures). Small, so they live in the database */
 CREATE TABLE IF NOT EXISTS files (
   name TEXT PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, updated BIGINT NOT NULL
+);
+
+/* Kasbon: money an operator owes after a shift gap the owner put on their tab */
+CREATE TABLE IF NOT EXISTS kasbon (
+  id SERIAL PRIMARY KEY, shift_seq INTEGER NOT NULL, operator TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('cash','snack')), amount INTEGER NOT NULL,
+  note TEXT, ts BIGINT NOT NULL, paid_ts BIGINT, paid_note TEXT
 );
 
 /* Request counters for rate limits — kept in the database so a cold start or a
@@ -206,7 +236,7 @@ CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(bucket, key, ts);
 
 export const TABLES = ['settings', 'users', 'rooms', 'snacks', 'addons', 'rewards', 'member_ledger', 'members',
   'member_requests', 'notices', 'bookings', 'sessions', 'session_log', 'session_charges', 'receipts',
-  'refunds', 'shifts', 'audit_log', 'live_txns', 'feedbacks', 'rate_hits', 'files'];
+  'refunds', 'shifts', 'audit_log', 'live_txns', 'feedbacks', 'rate_hits', 'files', 'kasbon'];
 
 /* 'SELECT … WHERE a=? AND b=?' -> 'SELECT … WHERE a=$1 AND b=$2' (skips quoted text) */
 function numbered(sql) {

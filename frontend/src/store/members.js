@@ -153,7 +153,7 @@ export async function custPointsCheck() {
 /* ================= REDEEM CATALOG EDITOR ================= */
 export function ownerOpenRewardEditor() {
   S.ui.rewardEditor = {
-    rows: S.rewardCatalog.map((r) => ({ name:r.name, cost:r.cost })),
+    rows: S.rewardCatalog.map((r) => ({ name:r.name, cost:r.cost, value: r.value ? String(r.value) : '' })),
     pts: String(S.POINT_BLOCK_PTS),
     rp: String(S.POINT_BLOCK_RP)
   };
@@ -166,7 +166,7 @@ export function ownerCloseRewardEditor() {
 }
 
 export function ownerEditorAddReward() {
-  S.ui.rewardEditor.rows.push({ name:'', cost:'' });
+  S.ui.rewardEditor.rows.push({ name:'', cost:'', value:'' });
   notify();
 }
 
@@ -188,6 +188,38 @@ export async function ownerSaveRewards() {
     if (isNaN(cost)) { alert('Enter a point cost for "' + rw.name + '"'); return; }
     if (cost > MEMBER_POINT_CAP) { alert('"' + rw.name + '" costs more than the ' + MEMBER_POINT_CAP + '-point cap.'); return; }
   }
-  const ok = await run(() => api('PUT', '/owner/rewards', { rp: rpBlock, pts: ptBlock, rows: ed.rows }).then(() => true));
+  const rows = ed.rows.map((rw) => ({ name: rw.name, cost: rw.cost, value: parseInt(String(rw.value || '').replace(/[^0-9]/g, ''), 10) || 0 }));
+  const ok = await run(() => api('PUT', '/owner/rewards', { rp: rpBlock, pts: ptBlock, rows }).then(() => true));
   if (ok) ownerCloseRewardEditor();
+}
+
+/* ================= REDEEM POINTS AT THE COUNTER (operator) =================
+   Pick a member and a reward; optionally put it on a running bill as a discount. */
+export function redeemOpen(boxId) {
+  S.ui.redeem = { search: '', memberId: null, rewardId: null, boxId: boxId || '' };
+  notify();
+}
+export function redeemClose() { S.ui.redeem = null; notify(); }
+export function redeemSet(k, v) { S.ui.redeem[k] = v; notify(); }
+export function redeemHits() {
+  const q = (S.ui.redeem.search || '').toLowerCase().trim();
+  const dq = q.replace(/[^0-9]/g, '');
+  if (q.length < 2) return [];
+  return S.ownerMembers.filter((m) => m.name.toLowerCase().indexOf(q) > -1 || (dq.length > 2 && m.phone.replace(/[^0-9]/g, '').indexOf(dq) > -1)).slice(0, 5);
+}
+export async function redeemConfirm() {
+  const r = S.ui.redeem;
+  if (!r.memberId) { alert('Pick the member first.'); return; }
+  if (!r.rewardId) { alert('Pick a reward.'); return; }
+  await once('redeem', async () => {
+    const out = await run(() => api('POST', '/operator/redeem', { memberId: r.memberId, rewardId: r.rewardId, boxId: r.boxId || undefined }));
+    if (!out) return;
+    S.ui.redeem = null;
+    notify();
+    alert(out.member + ' redeemed "' + out.reward + '" (−' + out.pts + ' pts, now ' + out.balance + ')' + (out.onBill ? ' — added to the ' + out.onBill + ' bill.' : ' — hand it over now.'));
+  });
+}
+export function removeRewardLine(boxId, chargeId, name) {
+  if (!window.confirm('Take "' + name + '" off this bill? The points go back to the member.')) return;
+  return once('rm-reward-' + chargeId, () => run(() => api('DELETE', '/operator/sessions/' + boxId + '/rewards/' + chargeId)));
 }

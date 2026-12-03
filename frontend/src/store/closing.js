@@ -1,7 +1,7 @@
 import { S, notify, HIST_DATES } from './state';
 import { refundApprovedTotal } from './refunds';
 import { docOpen } from './docs';
-import { billingFormatClock } from './format';
+import { billingFormatClock, moneyInput } from './format';
 import { api, run, once } from './api';
 
 /* ================= SHIFT CLOSING ================= */
@@ -54,8 +54,8 @@ export function closeDiscrepancy() {
   return (cashAct === null ? 0 : cashAct - f.cash) + (qrisAct === null ? 0 : qrisAct - f.qris);
 }
 
-export function closeSetCash(v) { S.closeCashActual = v; notify(); }
-export function closeSetQris(v) { S.closeQrisActual = v; notify(); }
+export function closeSetCash(v) { S.closeCashActual = moneyInput(v); notify(); }
+export function closeSetQris(v) { S.closeQrisActual = moneyInput(v); notify(); }
 export function closeSnackSet(i, v) { S.closeSnackCount[i] = v; notify(); }
 
 export async function closeShift() {

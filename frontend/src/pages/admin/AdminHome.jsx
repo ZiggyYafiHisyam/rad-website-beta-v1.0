@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  useStore, operatorRequestMember, orderOpen, showPage, rupiah, signedRupiah, todayRevenue, closeDiscrepancy,
+  useStore, operatorRequestMember, orderOpen, redeemOpen, showPage, rupiah, signedRupiah, todayRevenue, closeDiscrepancy,
   refundPending, todaysReceipts, BILLING_BOXES
 } from '../../store';
 import { Page } from '../../components/Phone';
@@ -64,7 +64,10 @@ export default function AdminHome() {
               <div>
                 <div className="row" style={{ alignItems: "center", marginBottom: "1px" }}>
                   <div className="section-label" style={{ margin: "0" }}>Daftar TV / Room</div>
-                  <div className="btn sm ghost" onClick={orderOpen}>+ Order</div>
+                  <span style={{ display: "flex", gap: "6px" }}>
+                    <div className="btn sm ghost" id="redeem-open" onClick={() => redeemOpen()}>★ Redeem points</div>
+                    <div className="btn sm ghost" onClick={orderOpen}>+ Order</div>
+                  </span>
                 </div>
                 <div className="adm-stack" style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: "10px" }}>
                   {BILLING_BOXES.map((bx) => <BillingBox key={bx.id} id={bx.id} name={bx.name} />)}

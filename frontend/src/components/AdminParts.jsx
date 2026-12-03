@@ -1,9 +1,28 @@
 import {
   useStore, rupiah, billingFormatClock, billingFormatDuration, personalAmount, personalHours, chargeTotal,
-  chargeOpen, billingTogglePause, billingFinish, billingOpenStop, billingOpenStart, bookingStart, adminOpenEditModal, bookingConfirmQris, bookingNeedsQris,
+  chargeOpen, billingTogglePause, billingFinish, billingOpenStop, billingOpenStart, bookingStart, adminOpenEditModal, bookingConfirmQris, bookingNeedsQris, bookingNotYet,
   refundForReceipt, refundOpen, todaysReceipts, bookingForRoom, invSetState, addonScopeLabel,
-  ROOM_META
+  ROOM_META, removeRewardLine
 } from '../store';
+
+/* Redeemed rewards sitting on a running bill (tap × to take one off: points go back) */
+function RewardLines({ id }) {
+  const S = useStore();
+  const lines = (S.sessionCharges[id] || []).filter((c) => c.kind === 'reward');
+  if (!lines.length) return null;
+  return lines.map((c) => (
+    <div key={c.id} className="reward-line" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "10px", color: "var(--purple)", marginTop: "3px" }}>
+      <span style={{ flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{'★ ' + c.name + (c.price ? ' · −' + rupiah(-c.price) : '')}</span>
+      <span title="Take off the bill (points go back)" style={{ cursor: "pointer", color: "var(--text-faint)", fontSize: "13px", lineHeight: "1" }} onClick={() => removeRewardLine(id, c.id, c.name)}>×</span>
+    </div>
+  ));
+}
+
+/* "+ Rp 6.000 on bill" — or "− Rp …" when a redeemed reward outweighs the extras */
+function OnBill({ amount }) {
+  if (!amount) return null;
+  return <div style={{ fontSize: "10px", color: amount > 0 ? "var(--green)" : "var(--purple)", marginTop: "3px" }}>{(amount > 0 ? '+ ' : '− ') + rupiah(Math.abs(amount))} on bill</div>;
+}
 
 /* ---------- one TV / room box on the operator dashboard (billingRenderBox) ---------- */
 export function BillingBox({ id, name }) {
@@ -19,7 +38,8 @@ export function BillingBox({ id, name }) {
         <div style={{ color: "var(--text-dim)" }}>{st.customer}</div>
         <div className="billing-remaining" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "18px", margin: "4px 0", color: st.paused ? "var(--amber)" : undefined }}>{billingFormatDuration(st.elapsedSec)}</div>
         <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Started {billingFormatClock(st.startedAt)} · <span className="billing-personal-amt">{rupiah(personalAmount(st))}</span> so far · {personalHours(st.elapsedSec)} jam</div>
-        {pExtras ? <div style={{ fontSize: "10px", color: "var(--green)", marginTop: "3px" }}>+ {rupiah(pExtras)} on bill</div> : null}
+        <OnBill amount={pExtras} />
+        <RewardLines id={id} />
       </>
     );
     actions = (
@@ -39,7 +59,8 @@ export function BillingBox({ id, name }) {
         <div style={{ color: "var(--text-dim)" }}>{st.customer}</div>
         <div className="billing-remaining" style={{ fontFamily: "'Rajdhani',sans-serif", fontWeight: "700", fontSize: "18px", margin: "4px 0", color: done ? "var(--amber)" : undefined }}>{billingFormatDuration(st.remainingSec)}</div>
         <div style={{ fontSize: "10px", color: "var(--text-faint)" }}>Started {billingFormatClock(st.startedAt)}</div>
-        {extras ? <div style={{ fontSize: "10px", color: "var(--green)", marginTop: "3px" }}>+ {rupiah(extras)} on bill</div> : null}
+        <OnBill amount={extras} />
+        <RewardLines id={id} />
       </>
     );
     actions = (
@@ -144,9 +165,14 @@ export function BookingRows() {
       <MethodPill b={b} />
       <span style={{ display: "flex", gap: "6px", justifyContent: "flex-end", flexWrap: "wrap" }}>
         {bookingNeedsQris(b) ? <ConfirmQrisButton b={b} /> : null}
-        <span className="btn sm primary start-booking" title={bookingNeedsQris(b) ? 'Confirm the QRIS payment first' : undefined}
-          style={{ fontSize: "10.5px", padding: "5px 10px", opacity: bookingNeedsQris(b) ? "0.35" : undefined, cursor: bookingNeedsQris(b) ? "not-allowed" : undefined }}
-          onClick={() => bookingStart(b.id)}>Start session</span>
+        {(() => {
+          const notYet = bookingNotYet(b), locked = notYet || bookingNeedsQris(b);
+          return (
+            <span className="btn sm primary start-booking" title={notYet ? 'Unlocks at ' + b.time.replace(':', '.') : (locked ? 'Confirm the QRIS payment first' : undefined)}
+              style={{ fontSize: "10.5px", padding: "5px 10px", opacity: locked ? "0.35" : undefined, cursor: locked ? "not-allowed" : undefined }}
+              onClick={() => bookingStart(b.id)}>{notYet ? 'From ' + b.time.replace(':', '.') : 'Start session'}</span>
+          );
+        })()}
         <span className="btn sm ghost" style={{ fontSize: "10.5px", padding: "5px 10px" }} onClick={() => adminOpenEditModal(b.id)}>Edit</span>
       </span>
     </div>

@@ -123,9 +123,42 @@ async function fresh(){
   try { await statLoad(true); } catch(e){ /* use what is on screen */ }
 }
 
+/* ---------- shift gaps of the report month ----------
+   A report is only downloadable once every cash / snack gap of its month is
+   settled (misinput or kasbon) — then the books reconcile with nothing left
+   to audit: sales come from receipts, and each gap is explained below them. */
+function monthGaps(){
+  let m = statMonthByIdx(S.statMonthIdx);
+  let all = (S.ownerStats && S.ownerStats.gaps) || [];
+  return all.filter(function(g){ return m && g.month === m.key; });
+}
+function openGapBlock(){
+  let open = monthGaps().filter(function(g){ return g.cashStatus === 'open' || g.snackStatus === 'open'; });
+  if(!open.length) return false;
+  alert(open.length + (open.length > 1 ? ' shift gaps are' : ' shift gap is') + ' still open this month (' +
+    open.map(function(g){ return g.by + ' ' + g.date; }).join(', ') + ').\n\n' +
+    'Settle each one as “Misinput” or “Add to kasbon” under Transactions → Shift gaps, then download the report.');
+  return true;
+}
+/* totals for the reconciliation block */
+function gapTotals(){
+  let t = { misinputCash:0, kasbonCash:0, misinputSnack:0, kasbonSnack:0, kasbon:0, kasbonPaid:0, rows: monthGaps() };
+  t.rows.forEach(function(g){
+    if(g.cashStatus === 'misinput') t.misinputCash += g.cash;
+    if(g.cashStatus === 'kasbon') t.kasbonCash += g.cash;
+    if(g.snackStatus === 'misinput') t.misinputSnack += g.snack;
+    if(g.snackStatus === 'kasbon') t.kasbonSnack += g.snack;
+    t.kasbon += g.kasbon; t.kasbonPaid += g.kasbonPaid;
+  });
+  return t;
+}
+const STATUS_ID = { ok:'—', open:'Belum diselesaikan', misinput:'Salah input', kasbon:'Kasbon' };
+
 /* ================= EXPORT: CSV ================= */
 export async function statExportCsv(){
   await fresh();
+  if(openGapBlock()) return;
+  let gt = gapTotals();
   let r = statReportRows(), f = r.f;
   let led = rptDailyLedger(), stk = rptStockLedger(), units = rptUnitLedger();
   let rows = [];
@@ -176,6 +209,18 @@ export async function statExportCsv(){
   row('Operator', 'Pendapatan', 'Selisih Kas');
   f.operators.forEach(function(o){ row(o.name, o.amt, o.gap); });
   row('TOTAL SELISIH', '', f.disc);
+  blank();
+
+  row('PENYELESAIAN SELISIH SHIFT');
+  row('Tanggal', 'Operator', 'Shift', 'Selisih Kas', 'Status Kas', 'Selisih Snack', 'Status Snack', 'Kasbon', 'Kasbon Dibayar', 'Catatan');
+  gt.rows.forEach(function(g){
+    row(g.date, g.by, g.id, g.cash, STATUS_ID[g.cashStatus] || g.cashStatus, g.snack, STATUS_ID[g.snackStatus] || g.snackStatus, g.kasbon, g.kasbonPaid, [g.cashNote, g.snackNote].filter(Boolean).join(' / '));
+  });
+  row('Salah input (kas)', '', '', gt.misinputCash);
+  row('Kasbon (kas)', '', '', gt.kasbonCash);
+  row('Salah input (snack)', '', '', '', '', gt.misinputSnack);
+  row('Kasbon (snack)', '', '', '', '', gt.kasbonSnack);
+  row('Kasbon belum dibayar', '', '', '', '', '', '', gt.kasbon - gt.kasbonPaid);
 
   let settled = rptRefunds(led.month);
   if(settled.length){
@@ -208,6 +253,14 @@ export async function statExportCsv(){
 /* ================= EXPORT: PDF (print) ================= */
 export async function statExportPdf(){
   await fresh();
+  if(openGapBlock()) return;
+  let gt = gapTotals();
+  let gapRows = gt.rows.map(function(g){
+    return '<tr><td>' + esc(g.date) + '</td><td>' + esc(g.by) + '</td>' +
+      '<td class="n">' + (g.cash ? (g.cash < 0 ? '(' : '') + Math.abs(g.cash).toLocaleString('id-ID') + (g.cash < 0 ? ')' : '') : '–') + '</td><td>' + esc(STATUS_ID[g.cashStatus] || g.cashStatus) + '</td>' +
+      '<td class="n">' + (g.snack ? (g.snack < 0 ? '(' : '') + Math.abs(g.snack).toLocaleString('id-ID') + (g.snack < 0 ? ')' : '') : '–') + '</td><td>' + esc(STATUS_ID[g.snackStatus] || g.snackStatus) + '</td>' +
+      '<td>' + esc([g.cashNote, g.snackNote].filter(Boolean).join(' / ')) + '</td></tr>';
+  }).join('');
   let r = statReportRows(), f = r.f;
   let led = rptDailyLedger(), stk = rptStockLedger(), units = rptUnitLedger();
   function rp(n){ return 'Rp ' + Math.round(n).toLocaleString('id-ID'); }
@@ -330,6 +383,13 @@ export async function statExportPdf(){
       '<tbody>' + opRows + '</tbody></table></div>' +
     '</div>' +
 
+    '<h2>Penyelesaian selisih shift</h2>' +
+    (gt.rows.length
+      ? '<table><thead><tr><th>Tanggal</th><th>Operator</th><th class="n">Selisih kas</th><th>Status</th><th class="n">Selisih snack</th><th>Status</th><th>Catatan</th></tr></thead><tbody>' + gapRows + '</tbody></table>' +
+        '<p class="muted" style="font-size:11px">Salah input: kas ' + rp(gt.misinputCash) + ' · snack ' + rp(gt.misinputSnack) +
+        ' — Kasbon: kas ' + rp(gt.kasbonCash) + ' · snack ' + rp(gt.kasbonSnack) +
+        ' — Kasbon belum dibayar: ' + rp(gt.kasbon - gt.kasbonPaid) + '. Semua selisih bulan ini sudah diselesaikan.</p>'
+      : '<p class="muted" style="font-size:11px">Tidak ada selisih shift bulan ini — semua penutupan kas cocok.</p>') +
     '<h2>Laporan keuangan harian</h2>' +
     '<table><thead><tr>' +
       '<th>Tgl</th><th>Petugas Input</th><th class="n">Sewa PS</th><th class="n">Makanan &amp; Minuman</th>' +

@@ -113,8 +113,21 @@ export async function stats(db, monthsBack) {
     D.refunds += r.amount; D.refundCount += 1;
   });
 
+  const gaps = [];
+  const kasRows = await db.all('SELECT * FROM kasbon WHERE ts>=?', since);
   (await db.all('SELECT * FROM shifts WHERE ts>=?', since)).forEach((s) => {
     const { D } = dayOf(s.ts);
+    const cashStatus = s.cash_status || (s.disc === 0 ? 'ok' : 'open');
+    const snackStatus = s.snack_status || (s.snack_gap_value === 0 ? 'ok' : 'open');
+    if (cashStatus !== 'ok' || snackStatus !== 'ok') {
+      const k = kasRows.filter((x) => x.shift_seq === s.seq);
+      gaps.push({
+        month: D.key.slice(0, 7), key: D.key, id: 'SHIFT-' + s.seq, by: s.by, date: s.date,
+        cash: s.disc, cashStatus, cashNote: s.cash_note || '',
+        snack: s.snack_gap_value, snackStatus, snackNote: s.snack_note || '',
+        kasbon: k.reduce((t, x) => t + x.amount, 0), kasbonPaid: k.filter((x) => x.paid_ts).reduce((t, x) => t + x.amount, 0)
+      });
+    }
     D.disc += s.disc; D.shifts += 1;
     if (D.ops.indexOf(s.by) === -1) D.ops.push(s.by);
     bump(ops, D.key + '|' + s.by, () => ({ key: D.key, by: s.by, total: 0, disc: 0 }), (o) => { o.disc += s.disc; });
@@ -129,6 +142,7 @@ export async function stats(db, monthsBack) {
     hours: Object.values(hours).sort(byKey),
     rooms: Object.values(rooms).sort(byKey),
     operators: Object.values(ops).sort(byKey),
-    snacks: Object.values(snacks)
+    snacks: Object.values(snacks),
+    gaps
   };
 }

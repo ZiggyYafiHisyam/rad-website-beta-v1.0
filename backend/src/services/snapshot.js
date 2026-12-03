@@ -46,7 +46,8 @@ const groupBy = (rows, key) => {
 };
 
 /* ---------- row -> frontend shape ---------- */
-const room = (r) => ({ id: r.id, name: r.name, rate: r.rate, type: r.type, console: r.console, amen: r.amenities });
+const room = (r) => ({ id: r.id, name: r.name, rate: r.rate, type: r.type, console: r.console, amen: r.amenities,
+  photo: r.photo_v ? '/api/room-photo/' + encodeURIComponent(r.id) + '?v=' + r.photo_v : null });
 
 const addon = (a) => ({
   id: a.id, name: a.name, price: a.price, scope: a.scope, units: a.units, booked: a.booked,
@@ -79,7 +80,14 @@ const shift = (s) => ({
   snackGaps: JSON.parse(s.snack_gaps), snackGapValue: s.snack_gap_value,
   float: s.float || 0, since: s.since_ts ? atLabel(s.since_ts) : '',
   resolved: !!s.resolved_ts, resolvedBy: s.resolved_by || '', resolvedNote: s.resolved_note || '',
-  resolvedAt: s.resolved_ts ? atLabel(s.resolved_ts) : ''
+  resolvedAt: s.resolved_ts ? atLabel(s.resolved_ts) : '',
+  /* each gap's settlement: ok · open · misinput · kasbon */
+  cashStatus: s.cash_status || (s.disc === 0 ? 'ok' : 'open'), cashNote: s.cash_note || '',
+  snackStatus: s.snack_status || (s.snack_gap_value === 0 ? 'ok' : 'open'), snackNote: s.snack_note || ''
+});
+const kasbonRow = (k) => ({
+  id: k.id, shift: 'SHIFT-' + k.shift_seq, operator: k.operator, kind: k.kind, amount: k.amount, note: k.note || '',
+  at: atLabel(k.ts), paid: !!k.paid_ts, paidAt: k.paid_ts ? atLabel(k.paid_ts) : '', paidNote: k.paid_note || ''
 });
 
 const auditRow = (a) => ({
@@ -95,6 +103,7 @@ const booking = (b) => ({
   addons: JSON.parse(b.addons), note: b.note || '', total: b.total, phone: b.phone || '',
   releaseAt: b.slot_ts && !b.paid_ts ? fmtClock(b.slot_ts + RULES.graceMin * 60000) : '',
   prepaidRef: b.prepaid_ref || '',
+  startsAt: b.slot_ts || 0,                 // ms: Start session unlocks at this moment
   paid: !!b.paid_ts, paidBy: b.paid_by || '', paidAt: b.paid_ts ? atLabel(b.paid_ts) : '',
   status: b.status, bookedAt: atLabel(b.ts)
 });
@@ -167,7 +176,7 @@ export async function publicState(db, pre = null) {
     pre ? pre.sessions : db.all('SELECT * FROM sessions'),
     db.all("SELECT box_id,time,hours,date,slot_ts FROM bookings WHERE status='pending' AND date = ANY(?)", dates),
     db.all('SELECT * FROM addons ORDER BY sort,id'),
-    db.all('SELECT name,cost FROM rewards ORDER BY cost,id'),
+    db.all('SELECT id,name,cost,value FROM rewards ORDER BY cost,id'),
     db.all("SELECT name FROM users WHERE role='operator' ORDER BY id"),
     db.all("SELECT key,value FROM settings WHERE key IN ('point_block_pts','point_block_rp')"),
     qrisUrl(db),
@@ -216,7 +225,7 @@ async function staffState(db, user) {
   const q = await Promise.all([
     publicState(db, { sessions }),
     db.all('SELECT box_id,ts,text FROM session_log WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
-    db.all('SELECT box_id,kind,name,qty,price FROM session_charges WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
+    db.all('SELECT id,box_id,kind,name,qty,price,pts FROM session_charges WHERE box_id IN (SELECT box_id FROM sessions) ORDER BY id'),
     db.all('SELECT * FROM members ORDER BY id'),
     db.all('SELECT member_id,ts,source,pts,dropped FROM member_ledger ORDER BY id DESC'),
     db.all("SELECT id,name,avatar_v FROM users WHERE role='operator' ORDER BY id"),
@@ -237,7 +246,7 @@ async function staffState(db, user) {
   const billing = {}, charges = {};
   sessions.forEach((s) => {
     billing[s.box_id] = sessionView(s, logBy[s.box_id], now);
-    charges[s.box_id] = (chargeBy[s.box_id] || []).map((c) => ({ kind: c.kind, name: c.name, qty: c.qty, price: c.price }));
+    charges[s.box_id] = (chargeBy[s.box_id] || []).map((c) => ({ id: c.id, kind: c.kind, name: c.name, qty: c.qty, price: c.price, ...(c.pts ? { pts: c.pts } : {}) }));
   });
 
   const state = {
@@ -266,21 +275,24 @@ async function staffState(db, user) {
   };
 
   if (owner) {
-    const [shifts, audits, txns, recSum, refSum, feedbacks, pastBookings] = await Promise.all([
-      db.all('SELECT * FROM shifts WHERE ts >= ? ORDER BY seq DESC', since),
+    const [shifts, audits, txns, recSum, refSum, feedbacks, pastBookings, kas] = await Promise.all([
+      db.all("SELECT * FROM shifts WHERE ts >= ? OR cash_status='open' OR snack_status='open' ORDER BY seq DESC", since),
       db.all('SELECT * FROM audit_log WHERE ts >= ? ORDER BY id DESC LIMIT 1000', since),
       db.all('SELECT * FROM live_txns WHERE date=? ORDER BY id DESC LIMIT 200', today),
       db.get('SELECT COALESCE(SUM(total),0) AS s FROM receipts WHERE date=?', today),
       db.get("SELECT COALESCE(SUM(amount),0) AS s FROM refunds WHERE status='approved' AND date=?", today),
       db.all('SELECT * FROM feedbacks WHERE done=0 ORDER BY id DESC'),
       /* every booking slip of the last HISTORY_DAYS days, whatever became of it */
-      db.all('SELECT * FROM bookings WHERE ts >= ? ORDER BY slot_ts DESC, id DESC LIMIT 500', since)
+      db.all('SELECT * FROM bookings WHERE ts >= ? ORDER BY slot_ts DESC, id DESC LIMIT 500', since),
+      /* every unpaid kasbon, plus the recently paid ones */
+      db.all('SELECT * FROM kasbon WHERE paid_ts IS NULL OR ts >= ? ORDER BY id DESC', since)
     ]);
     state.ownerShifts = shifts.map(shift);
     state.auditLog = audits.map(auditRow);
     state.liveTxns = txns.map((t) => ({ t: fmtClock(t.ts), room: t.room, cust: t.cust, detail: t.detail, amt: t.amt, method: t.method, by: t.by }));
     state.liveCollectedToday = recSum.s - refSum.s;
     state.bookingHistory = pastBookings.map(booking);
+    state.kasbon = kas.map(kasbonRow);
     state.drawerFloat = RULES.drawerFloat;   // starting cash (owner setting; not public)
     state.ownerFeedbacks = feedbacks.map((f) => ({ id: f.id, date: fmtDay(f.ts), text: f.text, pinned: !!f.pinned }));
   }

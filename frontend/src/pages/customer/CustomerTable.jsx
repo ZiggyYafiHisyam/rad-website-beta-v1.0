@@ -111,6 +111,8 @@ export default function CustomerTable() {
     if (want && want !== S.custRoomId) selectRoom(want);
   }, [id, S.LIVE_ROOMS.length]);
   const room = liveRoomById(S.custRoomId);
+  /* the owner's photo of this unit leads the gallery */
+  const gallery = room && room.photo ? [room.photo].concat(GALLERY) : GALLERY;
   const meta = ROOM_META[S.custRoomId] || { type: 'tv' };
   const amen = room ? (room.amen || '') : '';
   const amenParts = amen.split(' · ');
@@ -157,10 +159,10 @@ export default function CustomerTable() {
                 <path d="M15 18l-6-6 6-6" />
               </svg>
             </div>
-            <img id="tv-gallery-main" src={GALLERY[S.tvGalleryIndex]} />
+            <img id="tv-gallery-main" src={gallery[Math.min(S.tvGalleryIndex, gallery.length - 1)]} />
           </div>
           <div className="gallery-thumbs">
-            {GALLERY.map((src, i) => (
+            {gallery.map((src, i) => (
               <img key={i} className={S.tvGalleryIndex === i ? 'active' : undefined} src={src} onClick={() => tvGalleryShow(i)} />
             ))}
           </div>

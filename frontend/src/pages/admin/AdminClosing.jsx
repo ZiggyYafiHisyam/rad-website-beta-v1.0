@@ -35,7 +35,7 @@ export default function AdminClosing() {
               <div className="adm-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 14px" }}>
                 <div>
                   <label>Cash in cashier · you count</label>
-                  <input type="text" id="close-cash-actual" placeholder="Rp 0" value={S.closeCashActual} onChange={(e) => closeSetCash(e.target.value)} />
+                  <input type="text" inputMode="numeric" autoComplete="off" id="close-cash-actual" placeholder="Rp 0" value={S.closeCashActual} onChange={(e) => closeSetCash(e.target.value)} />
                 </div>
                 <div>
                   <label>Cash expected · system</label>
@@ -46,7 +46,7 @@ export default function AdminClosing() {
                 </div>
                 <div>
                   <label>QRIS on GoPay merchant · you read</label>
-                  <input type="text" id="close-qris-actual" placeholder="Rp 0" value={S.closeQrisActual} onChange={(e) => closeSetQris(e.target.value)} />
+                  <input type="text" inputMode="numeric" autoComplete="off" id="close-qris-actual" placeholder="Rp 0" value={S.closeQrisActual} onChange={(e) => closeSetQris(e.target.value)} />
                 </div>
                 <div>
                   <label>QRIS expected · system</label>

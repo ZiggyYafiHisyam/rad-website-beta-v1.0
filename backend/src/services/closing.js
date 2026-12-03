@@ -6,7 +6,7 @@
    Prepaid QRIS bookings count when the operator confirmed the payment (that is
    when the money reached the merchant app). The gap (selisih) is counted −
    expected; the owner can mark it resolved with a note. */
-import { bad, int, bizDate, fmtClock, atLabel, RULES } from '../util.js';
+import { bad, conflict, int, bizDate, fmtClock, atLabel, rupiah, RULES } from '../util.js';
 import { audit } from './core.js';
 
 export async function closeFigures(db) {
@@ -53,23 +53,65 @@ export async function closeShift(db, op, body) {
     const now = Date.now();
     const disc = (cashAct - f.cash) + (qrisAct - f.qris);
     await db.run(`INSERT INTO shifts
-      (seq,date,ts,by,cash_expected,cash_actual,qris_expected,qris_actual,disc,total,refunds,snack_gaps,snack_gap_value,since_ts,float,resolved_ts,resolved_by,resolved_note)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, bizDate(now), now, op, f.cash, cashAct, f.qris, qrisAct,
+      (seq,date,ts,by,cash_expected,cash_actual,qris_expected,qris_actual,disc,total,refunds,snack_gaps,snack_gap_value,since_ts,float,
+       resolved_ts,resolved_by,resolved_note,cash_status,snack_status)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, seq, bizDate(now), now, op, f.cash, cashAct, f.qris, qrisAct,
     disc, f.total, f.refunds, JSON.stringify(gaps), gapValue, f.since || null, f.float,
     /* nothing to resolve when the count matches */
-    disc === 0 ? now : null, disc === 0 ? 'System' : null, disc === 0 ? 'Count matched' : null);
+    disc === 0 ? now : null, disc === 0 ? 'System' : null, disc === 0 ? 'Count matched' : null,
+    disc === 0 ? 'ok' : 'open', gaps.length ? 'open' : 'ok');
     return seq;
   });
 }
 
-/* Owner: settle a closing's gap (selisih) with a note, e.g. "Rp 5.000 short — Qori pays it back" */
+/* Owner: settle one gap of a closing.
+     part   'cash' (cash + QRIS count) or 'snack' (shelf count)
+     status 'misinput' — a counting / typing error: nothing is owed, stock stays
+            'kasbon'   — a real shortage the operator pays back: it goes on their
+                         kasbon (debt) list, and for snacks the stock is corrected
+                         to what was really on the shelf
+   Kasbon only exists for a shortage; an overage can only be a misinput. */
 export async function resolveGap(db, seqRaw, body) {
+  const b = body || {};
   const seq = int(String(seqRaw).replace(/^SHIFT-/, ''), 'shift');
-  const s = await db.get('SELECT * FROM shifts WHERE seq=?', seq);
-  if (!s) throw bad('Shift closing not found');
-  const note = String((body && body.note) || '').trim().slice(0, 300);
-  if (!note) throw bad('Write how the gap was settled.');
-  await db.run('UPDATE shifts SET resolved_ts=?, resolved_by=?, resolved_note=? WHERE seq=?', Date.now(), 'Owner', note, seq);
-  await audit(db, 'Owner', 'Closing — gap of SHIFT-' + seq + ' (' + s.by + ', ' + s.date + ' ' + fmtClock(s.ts) + ') resolved: ' + note,
-    { action: 'Gap resolved', type: 'edit' });
+  const part = b.part === 'snack' ? 'snack' : 'cash';
+  const status = b.status === 'kasbon' ? 'kasbon' : (b.status === 'misinput' ? 'misinput' : null);
+  if (!status) throw bad('Choose misinput or kasbon.');
+  const note = String(b.note || '').trim().slice(0, 300);
+  return db.tx(async (db) => {
+    const s = await db.get('SELECT * FROM shifts WHERE seq=?', seq);
+    if (!s) throw bad('Shift closing not found');
+    const cur = part === 'cash' ? s.cash_status : s.snack_status;
+    if (cur === 'ok') throw bad('There is no ' + part + ' gap on this closing.');
+    if (cur === 'misinput' || cur === 'kasbon') throw conflict('This ' + part + ' gap was already settled as ' + cur + '.');
+    const gap = part === 'cash' ? s.disc : s.snack_gap_value;
+    if (status === 'kasbon' && gap >= 0) throw bad('Kasbon is only for a shortage — an overage can only be a misinput.');
+    const now = Date.now();
+    await db.run('UPDATE shifts SET ' + part + '_status=?, ' + part + '_note=?, ' + part + '_ts=? WHERE seq=?', status, note || null, now, seq);
+    if (part === 'cash') await db.run('UPDATE shifts SET resolved_ts=?, resolved_by=?, resolved_note=? WHERE seq=?', now, 'Owner', status + (note ? ' — ' + note : ''), seq);
+    if (status === 'kasbon') {
+      await db.run('INSERT INTO kasbon (shift_seq,operator,kind,amount,note,ts) VALUES (?,?,?,?,?,?)', seq, s.by, part, -gap, note || null, now);
+      if (part === 'snack') {
+        /* the missing snacks are really gone: bring stock down to the shelf count */
+        for (const g of JSON.parse(s.snack_gaps || '[]')) {
+          if (g.gap < 0) await db.run('UPDATE snacks SET qty=GREATEST(0, qty + ?) WHERE name=?', g.gap, g.name);
+        }
+      }
+    }
+    await audit(db, 'Owner', 'Closing — ' + part + ' gap of SHIFT-' + seq + ' (' + s.by + ', ' + s.date + ' ' + fmtClock(s.ts) + ', ' +
+      (gap < 0 ? '−' : '+') + rupiah(Math.abs(gap)) + ') settled as ' + status + (note ? ': ' + note : ''),
+    { action: status === 'kasbon' ? 'Kasbon' : 'Misinput', type: 'edit' });
+  });
+}
+
+/* Owner: an operator paid a kasbon back */
+export async function kasbonPaid(db, idRaw, body) {
+  const id = int(idRaw, 'kasbon');
+  const k = await db.get('SELECT * FROM kasbon WHERE id=?', id);
+  if (!k) throw bad('Kasbon not found');
+  if (k.paid_ts) throw conflict('Already marked as paid back.');
+  const note = String((body && body.note) || '').trim().slice(0, 200);
+  await db.run('UPDATE kasbon SET paid_ts=?, paid_note=? WHERE id=?', Date.now(), note || null, id);
+  await audit(db, 'Owner', 'Kasbon — ' + k.operator + ' paid back ' + rupiah(k.amount) + ' (' + k.kind + ' gap, SHIFT-' + k.shift_seq + ')' + (note ? ' · ' + note : ''),
+    { action: 'Kasbon paid', type: 'edit' });
 }
