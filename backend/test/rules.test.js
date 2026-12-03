@@ -222,3 +222,13 @@ test('owner sets a TV / room photo; customers get it in the room list', async ()
   r = await call('DELETE', '/owner/rooms/billing-vip/photo', undefined, owner);
   assert.equal(r.json.state.LIVE_ROOMS.find((x) => x.id === 'billing-vip').photo, null);
 });
+
+test('rewards saved before TVs / rooms existed get linked from their names', async () => {
+  await db.run('DELETE FROM rewards');
+  await db.run("INSERT INTO rewards (name,cost) VALUES ('Free reguler ps5 - 1 jam',100),('Free 2 jam VIP Room',200),('Lanyard',20)");
+  const { prepareForTest } = await import('../src/db.js').then((m) => ({ prepareForTest: m.guessRewardRooms }));
+  const rooms = await db.all('SELECT id,name,type,console FROM rooms ORDER BY sort');
+  assert.deepEqual(prepareForTest('Free reguler ps5 - 1 jam', rooms).rooms, ['billing-tv1', 'billing-tv2', 'billing-tv3', 'billing-tv4']);
+  assert.deepEqual(prepareForTest('Free 2 jam VIP Room', rooms), { rooms: ['billing-vip'], hours: 2 });
+  assert.deepEqual(prepareForTest('Lanyard', rooms).rooms, []);
+});

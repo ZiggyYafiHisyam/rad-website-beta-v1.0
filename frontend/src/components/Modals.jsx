@@ -850,7 +850,7 @@ function PayMemberBox() {
             )
             : (earnFrom ? 'Poin penuh (' + MEMBER_POINT_CAP + ') — nothing added. Use a reward on this bill first.' : 'No points earned — the room time was paid with a reward.')}
         </div>
-        {!p.prepaid && S.rewardCatalog.some((rw) => rewardFits(rw, p.boxId)) ? (
+        {!p.prepaid && S.rewardCatalog.length ? (
           <div id="pay-use-points" style={{ marginTop: "9px", paddingTop: "9px", borderTop: "1px solid var(--border)" }}>
             <div style={{ fontSize: "10.5px", color: "var(--text-faint)", marginBottom: "6px" }}>Use a reward on this bill (tap to redeem)</div>
             <RewardChoices member={m} boxId={p.boxId} selected={null} onPick={(id) => payRedeem(id)} idPrefix="pay" />
@@ -882,17 +882,22 @@ function PayMemberBox() {
 function RewardChoices({ member, boxId, selected, onPick, idPrefix }) {
   const S = useStore();
   const fits = S.rewardCatalog.filter((rw) => rewardFits(rw, boxId));
-  if (!fits.length) return <div style={{ fontSize: "11.5px", color: "var(--text-faint)" }}>No reward in the catalog is for this TV / room.</div>;
-  return fits.map((rw) => {
+  const unlinked = S.rewardCatalog.filter((rw) => !(rw.rooms || []).length);
+  const roomName = (S.LIVE_ROOMS.find((x) => x.id === boxId) || {}).name || 'this TV / room';
+  const hint = unlinked.length
+    ? <div className="reward-unlinked" style={{ fontSize: "10.5px", color: "var(--amber)", marginTop: "4px" }}>{unlinked.map((rw) => '"' + rw.name + '"').join(', ') + (unlinked.length > 1 ? ' aren’t' : ' isn’t') + ' linked to any TV / room yet — the owner ticks them in Edit rewards.'}</div>
+    : null;
+  if (!fits.length) return <><div style={{ fontSize: "11.5px", color: "var(--text-faint)" }}>{S.rewardCatalog.length ? 'No reward is set up for ' + roomName + '.' : 'The owner hasn’t added any rewards yet.'}</div>{hint}</>;
+  return <>{fits.map((rw) => {
     const can = member.points >= rw.cost, on = selected === rw.id;
     return (
       <div key={rw.id} className={'card ' + idPrefix + '-reward' + (on ? ' selected' : '')} onClick={can ? () => onPick(rw.id) : undefined}
         style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", padding: "9px 11px", marginBottom: "5px", cursor: can ? "pointer" : "not-allowed", opacity: can ? 1 : 0.4, borderColor: on ? "var(--purple)" : undefined }}>
         <span style={{ fontSize: "12.5px" }}>{rw.name}<span style={{ display: "block", fontSize: "10px", color: "var(--text-faint)" }}>{rw.hours + ' jam free · −' + rupiah(rewardValue(rw, boxId)) + ' on this bill'}</span></span>
-        <span className="pill owner" style={{ fontSize: "10px", whiteSpace: "nowrap" }}>{rw.cost} pts</span>
+        <span className="pill owner" style={{ fontSize: "10px", whiteSpace: "nowrap" }}>{can ? rw.cost + ' pts' : 'needs ' + rw.cost + ' pts'}</span>
       </div>
     );
-  });
+  })}{hint}</>;
 }
 
 /* ============ MODAL: REDEEM POINTS (operator) ============ */

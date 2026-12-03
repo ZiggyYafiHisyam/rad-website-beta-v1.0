@@ -443,6 +443,32 @@ export async function setSettingValue(db, key, value) {
   await db.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', key, String(value));
 }
 
+/* Rewards saved before rewards had TVs / rooms: link them from their names
+   ("Free Reguler PS5 · 1 jam" → the PS 5 TVs, "Free Private Room 1 jam" →
+   Private Room, "2 jam" → 2 hours). Ones that name nothing stay unlinked and
+   the owner ticks them in Edit rewards. */
+export function guessRewardRooms(name, rooms) {
+  const n = String(name || '').toLowerCase();
+  const tvs = rooms.filter((r) => r.type === 'tv');
+  let hit = rooms.filter((r) => r.type === 'room' && n.indexOf(r.name.toLowerCase().replace(/\s*room$/, '')) > -1);
+  const tvNo = rooms.filter((r) => r.type === 'tv' && new RegExp('\\b' + r.name.toLowerCase().replace(/\s+/g, '\\s*') + '\\b').test(n));
+  if (tvNo.length) hit = hit.concat(tvNo);
+  else if (/ps\s*5/.test(n) && !hit.length) hit = tvs.filter((r) => r.console === 'ps5');
+  else if (/ps\s*4/.test(n) && !hit.length) hit = tvs.filter((r) => r.console === 'ps4');
+  else if (/\b(tv|reguler|regular)\b/.test(n) && !hit.length) hit = tvs;
+  const h = /(\d+)\s*(jam|hour|hr)/.exec(n);
+  return { rooms: hit.map((r) => r.id), hours: h ? Math.min(12, Math.max(1, +h[1])) : 1 };
+}
+async function linkOldRewards(db) {
+  const old = await db.all("SELECT id,name FROM rewards WHERE rooms=''");
+  if (!old.length) return;
+  const rooms = await db.all('SELECT id,name,type,console FROM rooms ORDER BY sort');
+  for (const r of old) {
+    const g = guessRewardRooms(r.name, rooms);
+    if (g.rooms.length) await db.run('UPDATE rewards SET rooms=?, hours=? WHERE id=?', g.rooms.join(','), g.hours, r.id);
+  }
+}
+
 /* Create tables, seed an empty database, load the token secret. Safe to run
    from several cold starts at once: it runs under the write lock. */
 async function prepare(db, { reset = false, demo } = {}) {
@@ -457,6 +483,7 @@ async function prepare(db, { reset = false, demo } = {}) {
     for (const [k, key] of Object.entries(RULE_KEYS)) {
       await t.run('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING', key, String(defaults[k]));
     }
+    await linkOldRewards(t);
     await loadShopRules(t);
     /* Token signing secret: AUTH_SECRET if set, otherwise generated once and
        kept in the database so every instance signs with the same key */
